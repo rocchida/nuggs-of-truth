@@ -79,7 +79,7 @@ const SECTIONS = [
 ];
 $('#nav').innerHTML = SECTIONS.map(([id, n]) => `<a href="#${id}" data-s="${id}">${esc(n)}</a>`).join('');
 const R = {};
-const ui = { mapTypes: new Set(Object.keys(SK.locTypes)), mapUndOnly: false, qFilter: 'all', alcSrc: 'all', alcFx: '', alcQ: '', pot: ['', '', ''], spellSchool: 'All', spellSort: { k: 'lv', dir: 1 }, spellTab: 'spells', tree: 'Alchemy', smithTab: 'armor', bookKind: 'all', encKind: 'all', search: '' };
+const ui = { mapTypes: new Set(Object.keys(SK.locTypes)), mapUndOnly: false, qFilter: 'all', alcSrc: 'all', alcFx: '', alcQ: '', pot: ['', '', ''], spellSchool: 'All', spellSort: { k: 'lv', dir: 1 }, spellTab: 'spells', tree: 'Alchemy', smithTab: 'armor', bookKind: 'all', bookQ: '', encKind: 'all', search: '' };
 
 /* ---------- map ---------- */
 const TYPE_COL = { city:'#a3242a', town:'#c2683a', dungeon:'#5b4a7a', ruin:'#6b5a3e', dwemer:'#a07a2c', shrine:'#7a2f6b', fort:'#3f5a6e', mine:'#55606a', camp:'#3f7a6a', home:'#2a6a8e', guild:'#1f3f5a', offmap:'#888' };
@@ -360,10 +360,11 @@ R.smithing = () => {
 
 /* ---------- books ---------- */
 R.books = () => {
-  const kinds = ['all', 'Lore', 'Skill', 'Quest'];
-  const bs = SK.books.filter(b => ui.bookKind === 'all' || b.k.startsWith(ui.bookKind));
-  return `<div class="head"><div class="grow"><h1>Books</h1><p>A reading list of notable lore books, skill books and quest books. Each links to the full text on UESP and to readings you can listen to.</p></div>${meter(count(SK.books.map(b => 'b:' + slug(b.n))), SK.books.length, 'Read')}</div>
-  <div class="bar-controls">${kinds.map(k => `<button class="chip" type="button" data-bk="${k}" aria-pressed="${ui.bookKind === k}">${k === 'all' ? 'All' : k === 'Skill' ? 'Skill books' : k}</button>`).join('')}</div>
+  const kinds = ['all', 'Lore', 'Skill', 'Dawnguard', 'Dragonborn', 'Quest'], bq = ui.bookQ.toLowerCase();
+  const bs = SK.books.filter(b => (ui.bookKind === 'all' || b.k.startsWith(ui.bookKind)) && (!bq || b.n.toLowerCase().includes(bq) || b.k.toLowerCase().includes(bq)));
+  return `<div class="head"><div class="grow"><h1>Books</h1><p>${SK.books.length} named books from Skyrim, Dawnguard and Dragonborn, including ${SK.books.filter(b => b.k.startsWith('Skill')).length} skill books, with each series split into its volumes. Notes, letters and journals are not included. Each title links to its full text on UESP and to readings you can listen to.</p></div>${meter(count(SK.books.map(b => 'b:' + slug(b.n))), SK.books.length, 'Read')}</div>
+  <div class="bar-controls">${kinds.map(k => `<button class="chip" type="button" data-bk="${k}" aria-pressed="${ui.bookKind === k}">${k === 'all' ? 'All' : k === 'Skill' ? 'Skill books' : k}</button>`).join('')}
+    <input class="txt" id="bookQ" type="search" placeholder="Filter books or skill" value="${esc(ui.bookQ)}" aria-label="Filter books"> <span class="note">${bs.length} shown</span></div>
   <div class="tw"><table class="stack"><thead><tr><th>Read</th><th>Title</th><th>Kind</th><th>Note</th><th>Read or listen</th></tr></thead><tbody>
   ${bs.map(b => { const k = 'b:' + slug(b.n); return `<tr id="${esc(k.replace(':', '-'))}"><td class="c">${tick(k, 'Read: ' + b.n)}</td><td><b>${esc(b.n)}</b></td><td>${esc(b.k)}</td><td>${esc(b.d)}</td><td>${wl(b.w, 'Text')} · <a class="wl" href="https://www.youtube.com/results?search_query=${encodeURIComponent('Skyrim book club ' + b.n)}" target="_blank" rel="noopener">Book club reading ↗</a></td></tr>`; }).join('')}</tbody></table></div>`;
 };
@@ -514,6 +515,7 @@ document.addEventListener('click', e => {
   const bk = t.closest('[data-bk]'); if (bk) { ui.bookKind = bk.dataset.bk; render(true); return; }
   const rs = t.closest('[data-res]'); if (rs) { results[+rs.dataset.res]?.go(); return; }
 });
+document.addEventListener('input', e => { if (e.target.id === 'bookQ') { ui.bookQ = e.target.value; const pos = e.target.selectionStart; render(true); const i = $('#bookQ'); i.focus(); i.setSelectionRange(pos, pos); } });
 document.addEventListener('change', e => { if (e.target.id === 'school') { ui.spellSchool = e.target.value; render(true); } });
 
 render();
