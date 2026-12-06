@@ -79,7 +79,7 @@ const SECTIONS = [
 ];
 $('#nav').innerHTML = SECTIONS.map(([id, n]) => `<a href="#${id}" data-s="${id}">${esc(n)}</a>`).join('');
 const R = {};
-const ui = { mapTypes: new Set(Object.keys(SK.locTypes)), mapUndOnly: false, qFilter: 'all', alcSrc: 'all', alcFx: '', alcQ: '', pot: ['', '', ''], spellSchool: 'All', spellSort: { k: 'lv', dir: 1 }, spellTab: 'spells', tree: 'Alchemy', smithTab: 'armor', bookKind: 'all', bookQ: '', encKind: 'all', search: '' };
+const ui = { cityQ: '', mapTypes: new Set(Object.keys(SK.locTypes)), mapUndOnly: false, qFilter: 'all', alcSrc: 'all', alcFx: '', alcQ: '', pot: ['', '', ''], spellSchool: 'All', spellSort: { k: 'lv', dir: 1 }, spellTab: 'spells', tree: 'Alchemy', smithTab: 'armor', bookKind: 'all', bookQ: '', encKind: 'all', search: '' };
 
 /* ---------- map ---------- */
 const TYPE_COL = { city:'#a3242a', town:'#c2683a', dungeon:'#5b4a7a', ruin:'#6b5a3e', dwemer:'#a07a2c', shrine:'#7a2f6b', fort:'#3f5a6e', mine:'#55606a', camp:'#3f7a6a', home:'#2a6a8e', guild:'#1f3f5a', offmap:'#888' };
@@ -108,6 +108,7 @@ R.map = () => {
     <div class="mapbtns"><button type="button" id="zin" aria-label="Zoom in">+</button><button type="button" id="zout" aria-label="Zoom out">−</button><button type="button" id="zre" aria-label="Reset view" style="font-size:16px">⟲</button></div>
     <div class="legend"><span><i style="background:#f2f4f0;border:1.5px solid #0e1317"></i>Undiscovered</span><span><i style="background:#a3242a"></i>Discovered (colour = type)</span></div>
   </div>
+  <p class="note">City plans (buildings and residents): ${SK.cities.map(c => `<a class="tag" href="#city-${c.id}" style="text-decoration:none">${esc(c.n)}</a>`).join(' ')}</p>
   <p class="note">Other realms: ${off.map(l => `<button class="tag loc" type="button" data-loc="${l.id}">${esc(l.n)}</button>`).join(' ')}</p></div>`;
 };
 function drawPins() {
@@ -187,6 +188,7 @@ function openLoc(id) {
     <div><h2>${esc(l.n)}</h2><div class="meta"><span class="tag">${esc(SK.locTypes[l.t])}</span>${holdById[l.h] ? `<span class="tag">${esc(holdById[l.h].n)}</span>` : ''}</div></div>
     <p style="margin:0">${esc(l.d)}</p>
     <label class="tl">${tick(k, 'Discovered: ' + l.n)} Discovered</label>
+    ${cityById[id] ? `<a class="btn pri" href="#city-${esc(id)}" style="display:inline-flex;align-items:center;justify-content:center;text-decoration:none">Open city plan: ${cityById[id].b.length} buildings, ${npcsIn(id).length} people</a>` : ''}
     <div>${wl(l.w || 'Skyrim:' + l.n, 'Read more on UESP')}</div>
     ${ps.length ? `<h3>Daedric Prince</h3><div>${ps.map(p => `<span class="tag">${esc(p.n)}</span>`).join(' ')}</div>` : ''}
     ${qs.length ? `<h3>Quests here (${count(qs.map(questKey))}/${qs.length} done)</h3><div class="mini">${qs.map(questRow).join('')}</div>` : ''}
@@ -197,6 +199,41 @@ function openLoc(id) {
   </div>`);
 }
 document.addEventListener('input', e => { const n = e.target.closest('[data-note]'); if (n) { S.notes[n.dataset.note] = n.value; if (!n.value) delete S.notes[n.dataset.note]; save(); } });
+
+/* ---------- city plans ---------- */
+const cityById = Object.fromEntries(SK.cities.map(c => [c.id, c]));
+const cityIdOf = n => SK.cities.find(c => c.n === n)?.id;
+const AROUND = 'Around town';
+const npcsIn = id => SK.npcs.filter(n => n.city === cityById[id].n);
+const CAT_ORDER = ['Government', 'Guilds & temples', 'Inns', 'Shops', 'Houses', 'Other places', AROUND];
+const CAT_COL = { 'Government': '#a3242a', 'Guilds & temples': '#1f3f5a', 'Inns': '#c2683a', 'Shops': '#a07a2c', 'Houses': '#3f5a6e', 'Other places': '#55606a', [AROUND]: '#3f7a6a' };
+R.city = () => {
+  const id = location.hash.slice(6), c = cityById[id], ppl = npcsIn(id), q = ui.cityQ.toLowerCase();
+  const bs = [...c.b, ...(ppl.some(n => !n.b) ? [{ n: AROUND, cat: AROUND, note: '' }] : [])];
+  const res = b => ppl.filter(n => (n.b || AROUND) === b.n);
+  const match = b => !q || b.n.toLowerCase().includes(q) || res(b).some(n => n.n.toLowerCase().includes(q));
+  return `<div class="head"><div class="grow"><p style="margin:0"><a href="#map">← Map</a> · <button class="tag loc" type="button" data-loc="${esc(id)}">${esc(c.n)} on the map</button></p><h1 style="margin-top:6px">${esc(c.n)}</h1>
+    <p>Every building in ${esc(c.n)} and the ${ppl.length} named people who live or work there. Tap a building to see its residents with race, gender, level, class, factions, whether they are essential, whether they respawn, and their Ref ID and Base ID. Buildings are grouped by type, not drawn to scale.</p></div>
+    <div class="bar-controls" style="margin:0"><input class="txt" id="cityQ" type="search" placeholder="Find a building or person" value="${esc(ui.cityQ)}" aria-label="Find a building or person"></div></div>
+  <div class="cityplan">${CAT_ORDER.map(cat => { const list = bs.filter(b => b.cat === cat && match(b)); if (!list.length) return '';
+    return `<section><h2 style="font-size:18px;margin:14px 0 8px">${esc(cat)}</h2><div class="bldgs">${list.map(b => { const r = res(b);
+      return `<button class="bldg" type="button" data-bldg="${esc(b.n)}" style="--c:${CAT_COL[cat]}"><svg viewBox="0 0 40 30" aria-hidden="true"><path d="M4 28V13L20 3l16 10v15z" fill="var(--c)"/><path d="M16 28v-9h8v9" fill="rgba(255,255,255,.35)"/></svg>
+        <span class="bn">${esc(b.n)}</span><span class="note">${r.length ? r.length + (r.length === 1 ? ' person' : ' people') : 'No named residents'}${b.note ? ' · ' + esc(b.note) : ''}</span>
+        ${q && r.some(n => n.n.toLowerCase().includes(q)) ? `<span class="note">Match: ${esc(r.filter(n => n.n.toLowerCase().includes(q)).map(n => n.n).join(', '))}</span>` : ''}</button>`; }).join('')}</div></section>`; }).join('') || '<div class="empty">Nothing matches.</div>'}</div>
+  <p class="note" style="margin-top:16px">Building lists and NPC details from <a href="https://en.uesp.net/wiki/Skyrim:${esc(c.n.replace(/ /g, '_'))}" target="_blank" rel="noopener">UESP</a> (CC BY-SA 2.5). Generic guards and unnamed citizens are not listed. Form IDs starting xx come from a DLC; replace xx with its load-order number for console use.</p>`;
+};
+function openBuilding(cid, bname, focusName) {
+  const c = cityById[cid], ppl = npcsIn(cid).filter(n => (n.b || AROUND) === bname), b = c.b.find(x => x.n === bname);
+  const row = (k, v) => v ? `<dt>${k}</dt><dd>${v}</dd>` : '';
+  openPanel(`<div class="pb"><div><h2>${esc(bname)}</h2><div class="meta"><span class="tag">${esc(b ? b.cat : AROUND)}</span><span class="tag">${esc(c.n)}</span>${bname !== AROUND ? wl('Skyrim:' + bname) : ''}</div></div>
+    ${ppl.length ? `<p class="note" style="margin:0">${ppl.length} named ${ppl.length === 1 ? 'person' : 'people'}</p>` : '<p class="note">No named NPCs are listed for this building on UESP.</p>'}
+    ${ppl.map(n => `<article class="npc ${n.n === focusName ? 'flash' : ''}" id="npc-${esc(slug(n.n))}"><h3 style="font-size:17px;margin:0;color:var(--ink);font-family:Cinzel,serif">${esc(n.n)}</h3>
+      <dl>${row('Race', esc(n.race))}${row('Gender', esc(n.g))}${row('Level', esc(n.lv))}${row('Class', esc(n.cl))}${row('Essential', esc(n.ess))}${row('Respawns', esc(n.resp))}
+      ${row('Ref ID', n.ref ? `<code>${esc(n.ref)}</code>` : '')}${row('Base ID', n.base ? `<code>${esc(n.base)}</code>` : '')}${row('Added by', esc(n.mod))}
+      ${row('Factions', n.fac.length ? `<details><summary>${n.fac.length} faction${n.fac.length > 1 ? 's' : ''}</summary>${n.fac.map(f => esc(f)).join('<br>')}</details>` : '')}</dl>
+      ${wl(n.w)}</article>`).join('')}</div>`);
+  if (focusName) setTimeout(() => document.getElementById('npc-' + slug(focusName))?.scrollIntoView({ block: 'center' }), 50);
+}
 
 /* ---------- quests ---------- */
 function questSection(cat, title, blurb) {
@@ -462,6 +499,7 @@ function searchIndex() {
   SK.uniques.forEach(u => out.push({ n: u.n, k: 'Unique item', go: () => goTo('uniques', 'u:' + slug(u.n)) }));
   SK.homes.forEach(h => out.push({ n: h.n, k: 'Player home', go: () => goTo('cc') }));
   SK.mods.forEach(m => out.push({ n: m.n, k: 'Mod', go: () => goTo('mods') }));
+  SK.npcs.forEach(n => out.push({ n: n.n, k: 'Resident of ' + n.city + (n.b ? ', ' + n.b : ''), go: () => { location.hash = '#city-' + cityIdOf(n.city); setTimeout(() => openBuilding(cityIdOf(n.city), n.b || AROUND, n.n), 60); } }));
   return out;
 }
 let IDX = null, results = [];
@@ -480,12 +518,12 @@ R.search = () => {
 };
 
 /* ---------- render & events ---------- */
-function current() { const h = location.hash.slice(1); return R[h] ? h : 'map'; }
+function current() { const h = location.hash.slice(1); if (h.startsWith('city-') && cityById[h.slice(5)]) return 'city'; return R[h] ? h : 'map'; }
 function render(keepFocus) {
   const s = current();
-  document.querySelectorAll('#nav a').forEach(a => a.toggleAttribute('aria-current', a.dataset.s === s));
+  document.querySelectorAll('#nav a').forEach(a => a.toggleAttribute('aria-current', a.dataset.s === (s === 'city' ? 'map' : s)));
   $('#main').innerHTML = R[s]();
-  document.title = (SECTIONS.find(x => x[0] === s)?.[1] || 'Search') + ' · Skyrim Companion';
+  document.title = (s === 'city' ? cityById[location.hash.slice(6)].n : SECTIONS.find(x => x[0] === s)?.[1] || 'Search') + ' · Skyrim Companion';
   if (s === 'map') bindMap();
   if (s === 'alchemy') alchemyBind();
   if (s === 'perks') perksBind();
@@ -493,7 +531,7 @@ function render(keepFocus) {
   hydrateShots($('#main'));
   if (!keepFocus && s !== 'search') $('#nav a[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
-window.addEventListener('hashchange', () => { if (current() !== 'map') $('#panel').hidden = true; render(); if (current() !== 'search') window.scrollTo(0, 0); });
+window.addEventListener('hashchange', () => { if (current() !== 'map') $('#panel').hidden = true; if (current() === 'city') ui.cityQ = ''; render(); if (current() !== 'search') window.scrollTo(0, 0); });
 
 document.addEventListener('change', e => {
   const t = e.target;
@@ -517,8 +555,10 @@ document.addEventListener('click', e => {
   const st = t.closest('[data-st]'); if (st) { ui.spellTab = st.dataset.st; render(true); return; }
   const sm = t.closest('[data-sm]'); if (sm) { ui.smithTab = sm.dataset.sm; render(true); return; }
   const bk = t.closest('[data-bk]'); if (bk) { ui.bookKind = bk.dataset.bk; render(true); return; }
+  const bl = t.closest('[data-bldg]'); if (bl) { openBuilding(location.hash.slice(6), bl.dataset.bldg); return; }
   const rs = t.closest('[data-res]'); if (rs) { results[+rs.dataset.res]?.go(); return; }
 });
+document.addEventListener('input', e => { if (e.target.id === 'cityQ') { ui.cityQ = e.target.value; const pos = e.target.selectionStart; render(true); const i = $('#cityQ'); i.focus(); i.setSelectionRange(pos, pos); } });
 document.addEventListener('input', e => { if (e.target.id === 'bookQ') { ui.bookQ = e.target.value; const pos = e.target.selectionStart; render(true); const i = $('#bookQ'); i.focus(); i.setSelectionRange(pos, pos); } });
 document.addEventListener('change', e => { if (e.target.id === 'school') { ui.spellSchool = e.target.value; render(true); } });
 

@@ -192,3 +192,15 @@ textarea{width:100%;min-height:140px;border-radius:8px;border:1px solid var(--li
   .legend{font-size:12px;padding:6px 8px}
 }
 @media(prefers-reduced-motion:reduce){.flash{animation:none}}
+
+/* city plans */
+.cityplan{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:4px 16px 16px}
+.bldgs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr));gap:10px}
+.bldg{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;padding:10px 12px;min-height:44px;border-radius:10px;border:1px solid var(--line);border-top:4px solid var(--c);background:var(--card);cursor:pointer}
+.bldg:hover{border-color:var(--c)}.bldg:focus-visible{outline:2px solid var(--frost);outline-offset:2px}
+.bldg svg{width:34px;height:26px}
+.bldg .bn{font-weight:600}
+.npc{border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+.npc dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:2px 12px;font-size:15px}
+.npc dt{color:var(--mute)}.npc dd{margin:0}
+.npc summary{cursor:pointer;color:var(--frost)}
