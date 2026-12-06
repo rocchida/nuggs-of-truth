@@ -322,14 +322,17 @@ R.perks = () => {
   <div class="bar-controls"><select id="tree" aria-label="Skill tree">${Object.entries(SK.skillGroup).map(([g, l]) => `<optgroup label="${g}">${l.map(s => `<option ${s === t ? 'selected' : ''}>${s}</option>`).join('')}</optgroup>`).join('')}</select>
     <label class="tl"><input class="tick" type="checkbox" id="ordT" ${ord ? 'checked' : ''}> Ordinator installed</label>
     <button class="btn sm" type="button" id="perkClear">Clear this tree</button> ${meter(inTree, maxTree, t)}</div>
-  ${ord ? `<div class="ordbox"><h3>Ordinator: ${esc(t)}</h3><p style="margin:6px 0">${esc(SK.ordinator[t])}</p><p class="note" style="margin:0">Ordinator replaces the vanilla trees with over 400 perks. The planner below still shows vanilla perks; use the <a href="https://www.nexusmods.com/skyrimspecialedition/mods/1137" target="_blank" rel="noopener">Ordinator page ↗</a> for its full tree.</p></div>` : ''}
+  ${ord ? `<div class="ordbox"><h3>Ordinator: ${esc(t)}</h3><p style="margin:6px 0">${esc(SK.ordinator[t])}</p><h3 style="margin-top:10px">Confirmed Ordinator perks in this tree</h3>
+    <div class="perks" style="margin:8px 0">${(SK.ordinatorPerks[t] || []).map(([n, req, r, fx]) => { const pk = 'ord:' + n, have = S.perks[perkKey(t, pk)] || 0; return `<div class="perk"><div><b>${esc(n)}</b> <span class="req">· needs ${esc(t)} ${req}${r > 1 ? `, ${r} ranks` : ''}</span></div><p class="note" style="margin:0">${esc(fx)}</p>
+      <div class="pips">${Array.from({ length: r }, (_, i) => `<button class="pip ${i < have ? 'on' : ''}" type="button" data-perk="${esc(pk)}" data-r="${i + 1}" aria-label="${esc(n)} rank ${i + 1}" aria-pressed="${i < have}">${i + 1}</button>`).join('')}</div></div>`; }).join('')}</div>
+    <p class="note" style="margin:0">Ordinator has about 470 perks; these two per tree are the ones its official description lists. The full tree is on the <a href="https://www.nexusmods.com/skyrimspecialedition/mods/1137" target="_blank" rel="noopener">Nexus page ↗</a>, which blocks automated reading, so paste it into the chat to add the rest. The vanilla planner below stays for reference.</p></div>` : ''}
   <div class="perks">${tree.map(([n, r, req]) => { const have = S.perks[perkKey(t, n)] || 0; return `<div class="perk"><div><b>${esc(n)}</b> <span class="req">· needs ${esc(t)} ${req}${r > 1 ? `, ${r} ranks` : ''}</span></div>
     <div class="pips">${Array.from({ length: r }, (_, i) => `<button class="pip ${i < have ? 'on' : ''}" type="button" data-perk="${esc(n)}" data-r="${i + 1}" aria-label="${esc(n)} rank ${i + 1}" aria-pressed="${i < have}">${i + 1}</button>`).join('')}</div>${wl('Skyrim:' + n, 'UESP')}</div>`; }).join('')}</div>`;
 };
 function perksBind() {
   $('#tree').onchange = e => { ui.tree = e.target.value; render(); };
   $('#ordT').onchange = e => { S.mods.ordinator = e.target.checked; save(); render(); };
-  $('#perkClear').onclick = () => { SK.perkTrees[ui.tree].forEach(p => delete S.perks[perkKey(ui.tree, p[0])]); save(); render(); };
+  $('#perkClear').onclick = () => { SK.perkTrees[ui.tree].forEach(p => delete S.perks[perkKey(ui.tree, p[0])]); (SK.ordinatorPerks[ui.tree] || []).forEach(p => delete S.perks[perkKey(ui.tree, 'ord:' + p[0])]); save(); render(); };
   document.querySelectorAll('[data-perk]').forEach(b => b.onclick = () => {
     const k = perkKey(ui.tree, b.dataset.perk), r = +b.dataset.r, cur = S.perks[k] || 0;
     const nv = cur === r ? r - 1 : r; if (nv) S.perks[k] = nv; else delete S.perks[k]; save(); render();
@@ -360,13 +363,14 @@ R.smithing = () => {
 
 /* ---------- books ---------- */
 R.books = () => {
-  const kinds = ['all', 'Lore', 'Skill', 'Dawnguard', 'Dragonborn', 'Quest'], bq = ui.bookQ.toLowerCase();
-  const bs = SK.books.filter(b => (ui.bookKind === 'all' || b.k.startsWith(ui.bookKind)) && (!bq || b.n.toLowerCase().includes(bq) || b.k.toLowerCase().includes(bq)));
-  return `<div class="head"><div class="grow"><h1>Books</h1><p>${SK.books.length} named books from Skyrim, Dawnguard and Dragonborn, including ${SK.books.filter(b => b.k.startsWith('Skill')).length} skill books, with each series split into its volumes. Notes, letters and journals are not included. Each title links to its full text on UESP and to readings you can listen to.</p></div>${meter(count(SK.books.map(b => 'b:' + slug(b.n))), SK.books.length, 'Read')}</div>
-  <div class="bar-controls">${kinds.map(k => `<button class="chip" type="button" data-bk="${k}" aria-pressed="${ui.bookKind === k}">${k === 'all' ? 'All' : k === 'Skill' ? 'Skill books' : k}</button>`).join('')}
-    <input class="txt" id="bookQ" type="search" placeholder="Filter books or skill" value="${esc(ui.bookQ)}" aria-label="Filter books"> <span class="note">${bs.length} shown</span></div>
-  <div class="tw"><table class="stack"><thead><tr><th>Read</th><th>Title</th><th>Kind</th><th>Note</th><th>Read or listen</th></tr></thead><tbody>
-  ${bs.map(b => { const k = 'b:' + slug(b.n); return `<tr id="${esc(k.replace(':', '-'))}"><td class="c">${tick(k, 'Read: ' + b.n)}</td><td><b>${esc(b.n)}</b></td><td>${esc(b.k)}</td><td>${esc(b.d)}</td><td>${wl(b.w, 'Text')} · <a class="wl" href="https://www.youtube.com/results?search_query=${encodeURIComponent('Skyrim book club ' + b.n)}" target="_blank" rel="noopener">Book club reading ↗</a></td></tr>`; }).join('')}</tbody></table></div>`;
+  const kinds = ['all', 'Lore', 'Skill', 'Quest', 'DLC'], bq = ui.bookQ.toLowerCase();
+  const bs = SK.books.filter(b => (ui.bookKind === 'all' || (ui.bookKind === 'DLC' ? b.dlc === 'DLC' : b.k.startsWith(ui.bookKind))) && (!bq || [b.n, b.k, b.a, b.d].some(x => x.toLowerCase().includes(bq))));
+  return `<div class="head"><div class="grow"><h1>Books</h1><p>All ${SK.books.length} books found in Skyrim and its DLCs, including ${SK.books.filter(b => b.k.startsWith('Skill')).length} skill books, with author, description and form ID. Notes and letters are not included. Each title links to its full text on UESP and to readings you can listen to.</p></div>${meter(count(SK.books.map(b => 'b:' + slug(b.n))), SK.books.length, 'Read')}</div>
+  <div class="bar-controls">${kinds.map(k => `<button class="chip" type="button" data-bk="${k}" aria-pressed="${ui.bookKind === k}">${k === 'all' ? 'All' : k === 'Skill' ? 'Skill books' : k === 'Quest' ? 'Quest books' : k === 'DLC' ? 'DLC books' : k}</button>`).join('')}
+    <input class="txt" id="bookQ" type="search" placeholder="Filter by title, author, skill" value="${esc(ui.bookQ)}" aria-label="Filter books"> <span class="note">${bs.length} shown</span></div>
+  <div class="tw"><table class="stack"><thead><tr><th>Read</th><th>Title</th><th>Author</th><th>Kind</th><th>About</th><th>Form ID</th><th>Read or listen</th></tr></thead><tbody>
+  ${bs.map(b => { const k = 'b:' + slug(b.n); return `<tr id="${esc(k.replace(':', '-'))}"><td class="c">${tick(k, 'Read: ' + b.n)}</td><td><b>${esc(b.n)}</b>${b.dlc ? ' <span class="tag dlc">DLC</span>' : ''}</td><td>${esc(b.a)}</td><td>${esc(b.k)}</td><td>${esc(b.d)}</td><td><code>${esc(b.id)}</code></td><td>${wl(b.w, 'Text')} · <a class="wl" href="https://www.youtube.com/results?search_query=${encodeURIComponent('Skyrim book club ' + b.n)}" target="_blank" rel="noopener">Book club reading ↗</a></td></tr>`; }).join('')}</tbody></table></div>
+  <p class="note">Book list, authors, descriptions and form IDs from <a href="https://en.uesp.net/wiki/Skyrim:Books" target="_blank" rel="noopener">UESP</a> (CC BY-SA 2.5). Form IDs starting xx come from a DLC; replace xx with that DLC's load-order number for console use.</p>`;
 };
 
 /* ---------- unique items ---------- */
