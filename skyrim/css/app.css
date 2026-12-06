@@ -112,6 +112,10 @@ table{width:100%;border-collapse:collapse;font-size:15px;background:var(--card)}
 th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
 th{font:600 14px 'Barlow Condensed',sans-serif;letter-spacing:.03em;color:var(--mute);background:var(--card2);position:sticky;top:0}
 td.c{width:44px}
+.sortb{all:unset;cursor:pointer;display:inline-flex;align-items:center;min-height:32px;white-space:nowrap}
+.sortb:hover{color:var(--ink)}
+.sortb:focus-visible{outline:2px solid var(--frost);outline-offset:2px}
+th[aria-sort=ascending],th[aria-sort=descending]{color:var(--ink)}
 .fx{display:flex;flex-wrap:wrap;gap:4px}
 .fx span{padding:1px 7px;border-radius:10px;font-size:13px;white-space:nowrap;background:var(--frostbg)}
 .fx span.bad{background:light-dark(#f6e3e3,#3a1d20)}

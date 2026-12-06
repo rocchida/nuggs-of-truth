@@ -315,6 +315,35 @@ SK.shouts = [
   ['Battle Fury','Mid Vur Shaan','Allies attack faster.','DB']
 ].map(a=>({ n:a[0], words:a[1], d:a[2], dlc:a[3]||'' }));
 
+/* Where to learn each shout: [where (text), location ids for the map]. One or two known sources;
+   most shouts have three word walls, all listed on UESP. */
+SK.shoutWhere = {
+  'Unrelenting Force':['Bleak Falls Barrow word wall; Greybeards',['bleakfalls','highhroth']],
+  'Whirlwind Sprint':['Taught by the Greybeards',['highhroth']],
+  'Clear Skies':['Taught on the Throat of the World',['throat']],
+  'Fire Breath':['Dustman\'s Cairn; Paarthurnax',['dustman','throat']],
+  'Dragonrend':['Elder Scroll at the Time-Wound',['throat']],
+  'Call Dragon':['Odahviing, during The Fallen',['whiterun']],
+  'Call of Valor':['Heroes of Sovngarde',['sovngarde']],
+  'Become Ethereal':['Ustengrav word wall',['ustengrav']],
+  'Aura Whisper':['Valthume word wall',['valthume']],
+  'Disarm':['Snow Veil Sanctum word wall',['snowveil']],
+  'Frost Breath':['Folgunthur word wall',['folgunthur']],
+  'Ice Form':['Saarthal word wall',['saarthal']],
+  'Kyne\'s Peace':['Ragnvald word wall',['ragnvald']],
+  'Marked for Death':['Dark Brotherhood Sanctuary word wall',['dbsanc']],
+  'Slow Time':['Korvanjund and Labyrinthian word walls',['korvanjund','labyrinthian']],
+  'Storm Call':['High Gate Ruins and Skuldafn word walls',['highgate','skuldafn']],
+  'Drain Vitality':['Forgotten Vale word walls',['forgottenvale']],
+  'Soul Tear':['Durnehviir in the Soul Cairn',['soulcairn']],
+  'Summon Durnehviir':['Durnehviir in the Soul Cairn',['soulcairn']],
+  'Bend Will':['All-Maker Stones and Apocrypha',['skaal','apocrypha']],
+  'Cyclone':['Word walls on Solstheim',[]],
+  'Battle Fury':['Word walls on Solstheim',[]],
+  'Dragon Aspect':['Word walls on Solstheim',[]]
+};
+SK.shouts.forEach(s => { const w = SK.shoutWhere[s.n]; s.where = w ? w[0] : 'Word walls across Skyrim'; s.loc = w ? w[1] : []; });
+
 /* Vanilla perk trees. Each perk: name, ranks, required skill (first rank) */
 SK.perkTrees = {
   'Alchemy':[['Alchemist',5,0],['Physician',1,20],['Benefactor',1,30],['Experimenter',3,50],['Poisoner',1,30],['Concentrated Poison',1,60],['Green Thumb',1,70],['Snakeblood',1,80],['Purity',1,100]],

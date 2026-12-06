@@ -79,7 +79,7 @@ const SECTIONS = [
 ];
 $('#nav').innerHTML = SECTIONS.map(([id, n]) => `<a href="#${id}" data-s="${id}">${esc(n)}</a>`).join('');
 const R = {};
-const ui = { mapTypes: new Set(Object.keys(SK.locTypes)), mapUndOnly: false, qFilter: 'all', alcSrc: 'all', alcFx: '', alcQ: '', pot: ['', '', ''], spellSchool: 'All', spellTab: 'spells', tree: 'Alchemy', smithTab: 'armor', bookKind: 'all', encKind: 'all', search: '' };
+const ui = { mapTypes: new Set(Object.keys(SK.locTypes)), mapUndOnly: false, qFilter: 'all', alcSrc: 'all', alcFx: '', alcQ: '', pot: ['', '', ''], spellSchool: 'All', spellSort: { k: 'lv', dir: 1 }, spellTab: 'spells', tree: 'Alchemy', smithTab: 'armor', bookKind: 'all', encKind: 'all', search: '' };
 
 /* ---------- map ---------- */
 const TYPE_COL = { city:'#a3242a', town:'#c2683a', dungeon:'#5b4a7a', ruin:'#6b5a3e', dwemer:'#a07a2c', shrine:'#7a2f6b', fort:'#3f5a6e', mine:'#55606a', camp:'#3f7a6a', home:'#2a6a8e', guild:'#1f3f5a', offmap:'#888' };
@@ -296,14 +296,19 @@ R.enchanting = () => {
 /* ---------- spells ---------- */
 R.spells = () => {
   const tab = ui.spellTab, schools = ['All', 'Alteration', 'Conjuration', 'Destruction', 'Illusion', 'Restoration'], lv = ['Novice', 'Apprentice', 'Adept', 'Expert', 'Master'];
-  const sp = SK.spells.filter(s => ui.spellSchool === 'All' || s.s === ui.spellSchool).sort((a, b) => lv.indexOf(a.lv) - lv.indexOf(b.lv));
+  const sk = ui.spellSort, val = {
+    learnt: s => isOn('sp:' + slug(s.n)) ? 0 : 1, n: s => s.n, s: s => s.s, lv: s => lv.indexOf(s.lv),
+    dlc: s => ['', 'DG', 'DB'].indexOf(s.dlc) };
+  const cmp = (a, b) => { const x = val[sk.k](a), y = val[sk.k](b); return (x < y ? -1 : x > y ? 1 : 0) * sk.dir || lv.indexOf(a.lv) - lv.indexOf(b.lv) || a.s.localeCompare(b.s) || a.n.localeCompare(b.n); };
+  const sp = SK.spells.filter(s => ui.spellSchool === 'All' || s.s === ui.spellSchool).sort(cmp);
+  const th = (k, label) => `<th aria-sort="${sk.k === k ? (sk.dir > 0 ? 'ascending' : 'descending') : 'none'}"><button class="sortb" type="button" data-sort="${k}">${label}<span aria-hidden="true">${sk.k === k ? (sk.dir > 0 ? ' ▲' : ' ▼') : ' ↕'}</span></button></th>`;
   return `<div class="head"><div class="grow"><h1>Spells & shouts</h1><p>Spells by school and level, and every dragon shout with its three words.</p></div>${tab === 'spells' ? meter(count(SK.spells.map(s => 'sp:' + slug(s.n))), SK.spells.length, 'Learnt') : meter(count(SK.shouts.map(s => 'sh:' + slug(s.n))), SK.shouts.length, 'Shouts unlocked')}</div>
   <div class="bar-controls"><button class="chip" type="button" data-st="spells" aria-pressed="${tab === 'spells'}">Spells</button><button class="chip" type="button" data-st="shouts" aria-pressed="${tab === 'shouts'}">Shouts</button>
   ${tab === 'spells' ? `<select id="school" aria-label="School">${schools.map(s => `<option ${s === ui.spellSchool ? 'selected' : ''}>${s}</option>`).join('')}</select>` : ''}</div>
-  ${tab === 'spells' ? `<div class="tw"><table class="stack"><thead><tr><th>Learnt</th><th>Spell</th><th>School</th><th>Level</th><th>Wiki</th></tr></thead><tbody>
-    ${sp.map(s => { const k = 'sp:' + slug(s.n); return `<tr id="${esc(k.replace(':', '-'))}"><td class="c">${tick(k, 'Learnt: ' + s.n)}</td><td><b>${esc(s.n)}</b> ${dlcTag(s.dlc)}</td><td>${esc(s.s)}</td><td>${esc(s.lv)}</td><td>${wl((s.dlc === 'DG' ? 'Dawnguard:' : s.dlc === 'DB' ? 'Dragonborn:' : 'Skyrim:') + s.n, 'UESP')}</td></tr>`; }).join('')}</tbody></table></div>`
-  : `<div class="tw"><table class="stack"><thead><tr><th>All 3 words</th><th>Shout</th><th>Words</th><th>Effect</th><th>Wiki</th></tr></thead><tbody>
-    ${SK.shouts.map(s => { const k = 'sh:' + slug(s.n); return `<tr id="${esc(k.replace(':', '-'))}"><td class="c">${tick(k, 'All words learnt: ' + s.n)}</td><td><b>${esc(s.n)}</b> ${dlcTag(s.dlc)}</td><td><i>${esc(s.words)}</i></td><td>${esc(s.d)}</td><td>${wl((s.dlc === 'DG' ? 'Dawnguard:' : s.dlc === 'DB' ? 'Dragonborn:' : 'Skyrim:') + s.n, 'UESP')}</td></tr>`; }).join('')}</tbody></table></div>`}`;
+  ${tab === 'spells' ? `<div class="tw"><table class="stack"><thead><tr>${th('learnt', 'Learnt')}${th('n', 'Spell')}${th('s', 'School')}${th('lv', 'Level')}${th('dlc', 'Game / DLC')}<th>Wiki</th></tr></thead><tbody>
+    ${sp.map(s => { const k = 'sp:' + slug(s.n); return `<tr id="${esc(k.replace(':', '-'))}"><td class="c">${tick(k, 'Learnt: ' + s.n)}</td><td><b>${esc(s.n)}</b></td><td>${esc(s.s)}</td><td>${esc(s.lv)}</td><td>${esc(dlcName[s.dlc] || 'Base game')}</td><td>${wl((s.dlc === 'DG' ? 'Dawnguard:' : s.dlc === 'DB' ? 'Dragonborn:' : 'Skyrim:') + s.n, 'UESP')}</td></tr>`; }).join('')}</tbody></table></div>`
+  : `<div class="tw"><table class="stack"><thead><tr><th>All 3 words</th><th>Shout</th><th>Words</th><th>Effect</th><th>Where to learn</th><th>Wiki</th></tr></thead><tbody>
+    ${SK.shouts.map(s => { const k = 'sh:' + slug(s.n); return `<tr id="${esc(k.replace(':', '-'))}"><td class="c">${tick(k, 'All words learnt: ' + s.n)}</td><td><b>${esc(s.n)}</b> ${dlcTag(s.dlc)}</td><td><i>${esc(s.words)}</i></td><td>${esc(s.d)}</td><td>${esc(s.where)}<div class="meta">${s.loc.map(locTag).join('')}</div></td><td>${wl((s.dlc === 'DG' ? 'Dawnguard:' : s.dlc === 'DB' ? 'Dragonborn:' : 'Skyrim:') + s.n, 'UESP (all walls)')}</td></tr>`; }).join('')}</tbody></table></div>`}`;
 };
 
 /* ---------- perks ---------- */
@@ -503,6 +508,7 @@ document.addEventListener('click', e => {
   const lc = t.closest('[data-loc]'); if (lc) { const id = lc.dataset.loc; if (current() !== 'map') { location.hash = '#map'; setTimeout(() => { focusLoc(id); openLoc(id); }, 40); } else { focusLoc(id); openLoc(id); } return; }
   const qf = t.closest('[data-qf]'); if (qf) { ui.qFilter = qf.dataset.qf; render(true); return; }
   const ek = t.closest('[data-ek]'); if (ek) { ui.encKind = ek.dataset.ek; render(true); return; }
+  const so = t.closest('[data-sort]'); if (so) { const k = so.dataset.sort; ui.spellSort = ui.spellSort.k === k ? { k, dir: -ui.spellSort.dir } : { k, dir: 1 }; render(true); document.querySelector(`[data-sort="${k}"]`)?.focus(); return; }
   const st = t.closest('[data-st]'); if (st) { ui.spellTab = st.dataset.st; render(true); return; }
   const sm = t.closest('[data-sm]'); if (sm) { ui.smithTab = sm.dataset.sm; render(true); return; }
   const bk = t.closest('[data-bk]'); if (bk) { ui.bookKind = bk.dataset.bk; render(true); return; }
