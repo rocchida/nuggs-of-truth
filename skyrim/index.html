@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skyrim Companion</title>
+<meta name="description" content="An interactive Skyrim map and checklist: quests, followers, Daedric Princes, alchemy, perks, smithing, books, unique items and mod support.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 2 4 9v14l12 7 12-7V9z' fill='%23182129'/><path d='M16 7l-6 4v10l6 4 6-4V11z' fill='none' stroke='%23d8e3ea' stroke-width='2'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#map"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 4 9v14l12 7 12-7V9z"/><path class="in" d="M16 7l-6 4v10l6 4 6-4V11z"/></svg><span>Skyrim Companion</span></a>
+  <form class="search" id="searchForm" role="search">
+    <input id="q" type="search" placeholder="Search places, quests, items, ingredients…" autocomplete="off" aria-label="Search everything">
+  </form>
+  <div class="overall" id="overall" title="Overall progress"></div>
+</header>
+<nav class="nav scroll" id="nav" aria-label="Sections"></nav>
+<main id="main" tabindex="-1"><p class="loading">Loading the companion…</p></main>
+<aside class="panel" id="panel" hidden aria-label="Details">
+  <button class="x" id="panelClose" type="button" aria-label="Close details">×</button>
+  <div id="panelBody"></div>
+</aside>
+<input type="file" id="shotInput" accept="image/png,image/jpeg,image/webp" hidden>
+<footer class="foot">Unofficial fan companion. Not affiliated with Bethesda. Game names belong to their owners. Text links go to the <a href="https://en.uesp.net/">UESP wiki</a>. Screenshots are the ones you add, stored only in this browser.</footer>
+<script src="js/data-world.js"></script>
+<script src="js/data-lore.js"></script>
+<script src="js/data-craft.js"></script>
+<script src="js/data-misc.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

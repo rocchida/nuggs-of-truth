@@ -1,0 +1,515 @@
+{
+/* ---------- helpers ---------- */
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const slug = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+const wiki = w => 'https://en.uesp.net/wiki/' + encodeURI(String(w).replace(/ /g,'_')).replace(/\?/g,'%3F');
+const wl = (w, label='UESP wiki') => `<a class="wl" href="${esc(wiki(w))}" target="_blank" rel="noopener">${esc(label)} ↗</a>`;
+const dlcName = {DG:'Dawnguard', DB:'Dragonborn', HF:'Hearthfire', CC:'Creation Club', base:''};
+const locById = Object.fromEntries(SK.locs.map(l => [l.id, l]));
+const holdById = Object.fromEntries(SK.holds.map(h => [h.id, h]));
+
+/* label stacked table cells for phones */
+const labeller = new MutationObserver(() => { for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || ''; } });
+labeller.observe(document.body, { childList: true, subtree: true });
+
+/* ---------- saved state (this browser only) ---------- */
+const KEY = 'skyrim-companion-v1';
+let S = { c:{}, notes:{}, mods:{}, perks:{} };
+try { S = Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} updateOverall(); };
+const isOn = k => !!S.c[k];
+const setOn = (k, v) => { if (v) S.c[k] = 1; else delete S.c[k]; save(); };
+
+/* ---------- screenshots (IndexedDB) ---------- */
+let dbp = null;
+const db = () => dbp || (dbp = new Promise((res, rej) => {
+  try { const r = indexedDB.open('skyrim-companion', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('shots');
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  } catch (e) { rej(e); }
+}));
+const shotGet = k => db().then(d => new Promise(r => { const q = d.transaction('shots').objectStore('shots').get(k); q.onsuccess = () => r(q.result || null); q.onerror = () => r(null); })).catch(() => null);
+const shotPut = (k, v) => db().then(d => new Promise(r => { const t = d.transaction('shots','readwrite'); t.objectStore('shots').put(v, k); t.oncomplete = r; t.onerror = r; })).catch(() => {});
+const shotDel = k => db().then(d => new Promise(r => { const t = d.transaction('shots','readwrite'); t.objectStore('shots').delete(k); t.oncomplete = r; })).catch(() => {});
+const shot = (k, label) => `<div class="shot" data-shot="${esc(k)}"><span class="sig">${esc(String(label).slice(0,1))}</span><button class="add" type="button" data-addshot="${esc(k)}">Add your screenshot</button></div>`;
+function hydrateShots(root = document) {
+  root.querySelectorAll('.shot[data-shot]:not([data-h])').forEach(el => {
+    el.dataset.h = 1;
+    shotGet(el.dataset.shot).then(v => { if (v) setShotEl(el, v); });
+  });
+}
+function setShotEl(el, v) {
+  el.classList.add('has'); let img = el.querySelector('img');
+  if (!img) { img = document.createElement('img'); img.alt = 'Your screenshot'; el.prepend(img); }
+  img.src = v; el.querySelector('.add').textContent = 'Replace';
+}
+let shotTarget = null;
+$('#shotInput').addEventListener('change', e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f || !shotTarget) return;
+  const k = shotTarget, url = URL.createObjectURL(f), img = new Image();
+  img.onload = () => {
+    const sc = Math.min(1, 960 / img.width), c = document.createElement('canvas');
+    c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+    const data = c.toDataURL('image/jpeg', .82);
+    shotPut(k, data).then(() => document.querySelectorAll(`.shot[data-shot="${CSS.escape(k)}"]`).forEach(el => setShotEl(el, data)));
+  };
+  img.src = url;
+});
+
+/* ---------- reusable bits ---------- */
+const tick = (k, label) => `<input class="tick" type="checkbox" data-k="${esc(k)}" ${isOn(k) ? 'checked' : ''} aria-label="${esc(label)}">`;
+const locTag = id => { const l = locById[id]; return l ? `<button class="tag loc" type="button" data-loc="${esc(id)}">${esc(l.n)}</button>` : ''; };
+const dlcTag = d => d && dlcName[d] ? `<span class="tag dlc">${esc(dlcName[d])}</span>` : '';
+const meter = (done, total, label = '') => {
+  const p = total ? Math.round(done / total * 100) : 0;
+  return `<div class="meter">${label ? esc(label) + ' ' : ''}<span class="bar"><i style="width:${p}%"></i></span><b>${done}</b>/${total}</div>`;
+};
+const count = keys => keys.filter(isOn).length;
+const questKey = q => 'q:' + q.id;
+const locKey = l => 'loc:' + l.id;
+
+/* ---------- sections ---------- */
+const SECTIONS = [
+  ['map','Map'],['main-quests','Main quests'],['side-quests','Side quests'],['misc-quests','Misc quests'],
+  ['followers','Followers'],['races','Races'],['daedra','Daedric Princes'],['divines','Nine Divines'],
+  ['alchemy','Alchemy'],['enchanting','Enchanting'],['spells','Spells & shouts'],['perks','Perks'],
+  ['smithing','Smithing'],['books','Books'],['uniques','Unique items'],['cc','Creation Club'],['mods','Mods'],['progress','Progress']
+];
+$('#nav').innerHTML = SECTIONS.map(([id, n]) => `<a href="#${id}" data-s="${id}">${esc(n)}</a>`).join('');
+const R = {};
+const ui = { mapTypes: new Set(Object.keys(SK.locTypes)), mapUndOnly: false, qFilter: 'all', alcSrc: 'all', alcFx: '', alcQ: '', pot: ['', '', ''], spellSchool: 'All', spellTab: 'spells', tree: 'Alchemy', smithTab: 'armor', bookKind: 'all', encKind: 'all', search: '' };
+
+/* ---------- map ---------- */
+const TYPE_COL = { city:'#a3242a', town:'#c2683a', dungeon:'#5b4a7a', ruin:'#6b5a3e', dwemer:'#a07a2c', shrine:'#7a2f6b', fort:'#3f5a6e', mine:'#55606a', camp:'#3f7a6a', home:'#2a6a8e', guild:'#1f3f5a', offmap:'#888' };
+const HOLD_COL = { haaf:'#d3d8cc', hjaal:'#c7cfc2', pale:'#d9ddd6', wint:'#e4e7e4', east:'#cdd2c6', reach:'#cbc6b5', white:'#d6d4bf', falk:'#c4ccb6', rift:'#d3c7b0', solst:'#cfcfc6' };
+let vb = { x: 0, y: 0, w: 1000, h: 700 }, selLoc = null;
+function centroid(pts) { const p = pts.split(' ').map(s => s.split(',').map(Number)); return [p.reduce((a, b) => a + b[0], 0) / p.length, p.reduce((a, b) => a + b[1], 0) / p.length]; }
+const MTN = [[565,420,2.2],[590,405,1.4],[545,435,1.3],[850,300,1],[880,340,1.1],[860,440,1],[300,640,1],[400,650,1.1],[500,640,1],[650,650,1],[110,250,1],[80,420,1.1],[180,470,1],[700,215,1],[620,140,.9],[230,250,.9],[150,350,1]];
+R.map = () => {
+  const vis = SK.locs.filter(l => l.t !== 'offmap');
+  const disc = count(vis.map(locKey));
+  const off = SK.locs.filter(l => l.t === 'offmap');
+  return `<div class="head"><div class="grow"><h1>Map of Skyrim</h1><p>Tap a pin for its description, quests and items. Mark places as discovered as you find them. Drag to pan, scroll or use the buttons to zoom. Positions are approximate.</p></div>${meter(disc, vis.length, 'Discovered')}</div>
+  <div class="bar-controls" id="mapFilters">${Object.entries(SK.locTypes).filter(([t]) => t !== 'offmap').map(([t, n]) => `<button class="chip" type="button" data-mt="${t}" aria-pressed="${ui.mapTypes.has(t)}"><span style="color:${TYPE_COL[t]}">●</span> ${esc(n)}</button>`).join('')}
+  <label class="tl"><input class="tick" type="checkbox" id="undOnly" ${ui.mapUndOnly ? 'checked' : ''}> Undiscovered only</label></div>
+  <div class="mapwrap"><div class="map" id="map">
+    <svg id="msvg" viewBox="0 0 1000 700" role="img" aria-label="Map of Skyrim with location pins">
+      <defs><symbol id="m" viewBox="0 0 40 26"><path d="M0 26 14 4l6 8 6-10 14 24z" fill="#9aa39a" stroke="#6f7a72" stroke-width=".6"/><path d="M14 4l3 9-3 3M26 2l2 8" stroke="#eef0ea" stroke-width="1.6" fill="none"/></symbol></defs>
+      <rect x="-2000" y="-2000" width="5000" height="5000" fill="#13232e"/>
+      <path d="M40 220 60 500 260 520 300 660 560 650 920 640 900 420 880 180 870 60 660 55 440 70 330 60 150 70 150 180Z" fill="#2a3a36" transform="translate(0 6)" opacity=".6"/>
+      ${SK.holds.map(h => `<polygon class="hold" points="${h.pts}" fill="${HOLD_COL[h.id]}"><title>${esc(h.n)}</title></polygon>`).join('')}
+      ${MTN.map(([x, y, s]) => `<use href="#m" x="${x - 20 * s}" y="${y - 13 * s}" width="${40 * s}" height="${26 * s}"/>`).join('')}
+      ${SK.holds.map(h => { const [x, y] = centroid(h.pts); return `<text class="hl" x="${x}" y="${y + (h.id === 'white' ? 40 : h.id === 'solst' ? 100 : 18)}">${esc(h.n.replace(' Hold', '').toUpperCase())}</text>`; }).join('')}
+      <text class="hl" x="520" y="30" style="fill:#5c7684">SEA OF GHOSTS</text>
+      <g id="pins"></g>
+    </svg>
+    <div class="mapbtns"><button type="button" id="zin" aria-label="Zoom in">+</button><button type="button" id="zout" aria-label="Zoom out">−</button><button type="button" id="zre" aria-label="Reset view" style="font-size:16px">⟲</button></div>
+    <div class="legend"><span><i style="background:#f2f4f0;border:1.5px solid #0e1317"></i>Undiscovered</span><span><i style="background:#a3242a"></i>Discovered (colour = type)</span></div>
+  </div>
+  <p class="note">Other realms: ${off.map(l => `<button class="tag loc" type="button" data-loc="${l.id}">${esc(l.n)}</button>`).join(' ')}</p></div>`;
+};
+function drawPins() {
+  const g = $('#pins'); if (!g) return;
+  const z = 1000 / vb.w, r = Math.max(3.2, 7 / Math.sqrt(z)), showLabel = t => t === 'city' || z > 1.8;
+  g.innerHTML = SK.locs.filter(l => l.t !== 'offmap' && ui.mapTypes.has(l.t) && (!ui.mapUndOnly || !isOn(locKey(l)))).map(l => {
+    const d = isOn(locKey(l)), rr = l.t === 'city' ? r * 1.45 : r;
+    return `<g class="pin ${d ? '' : 'und'} ${selLoc === l.id ? 'sel' : ''}" data-pin="${l.id}" tabindex="0" role="button" aria-label="${esc(l.n)}${d ? ', discovered' : ''}">
+      <circle cx="${l.x}" cy="${l.y}" r="${rr}" fill="${TYPE_COL[l.t]}"/>
+      ${showLabel(l.t) ? `<text x="${l.x + rr + 3}" y="${l.y + 4}" style="font-size:${Math.max(7, 12 / Math.sqrt(z))}px">${esc(l.n)}</text>` : ''}</g>`;
+  }).join('');
+}
+function setVB() { const s = $('#msvg'); if (s) { s.setAttribute('viewBox', `${vb.x} ${vb.y} ${vb.w} ${vb.h}`); drawPins(); } }
+function zoom(f, cx = vb.x + vb.w / 2, cy = vb.y + vb.h / 2) {
+  const nw = Math.min(1100, Math.max(120, vb.w * f)), k = nw / vb.w;
+  vb = { x: cx - (cx - vb.x) * k, y: cy - (cy - vb.y) * k, w: nw, h: nw * .7 }; setVB();
+}
+function bindMap() {
+  const svg = $('#msvg'); if (!svg) return;
+  setVB();
+  $('#zin').onclick = () => zoom(.7); $('#zout').onclick = () => zoom(1 / .7);
+  $('#zre').onclick = () => { vb = { x: 0, y: 0, w: 1000, h: 700 }; setVB(); };
+  const toSvg = (cx, cy) => { const b = svg.getBoundingClientRect(), s = Math.max(vb.w / b.width, vb.h / b.height); return [vb.x + (cx - b.left - (b.width - vb.w / s) / 2) * s, vb.y + (cy - b.top - (b.height - vb.h / s) / 2) * s, s]; };
+  svg.addEventListener('wheel', e => { e.preventDefault(); const [x, y] = toSvg(e.clientX, e.clientY); zoom(e.deltaY > 0 ? 1.15 : 1 / 1.15, x, y); }, { passive: false });
+  let drag = null; const pts = new Map();
+  svg.addEventListener('pointerdown', e => {
+    pts.set(e.pointerId, [e.clientX, e.clientY]);
+    drag = { x: e.clientX, y: e.clientY, vx: vb.x, vy: vb.y, moved: false, pin: e.target.closest('[data-pin]')?.dataset.pin, dist: null };
+    if (pts.size === 2) { const [a, b] = [...pts.values()]; drag.dist = Math.hypot(a[0] - b[0], a[1] - b[1]); drag.w = vb.w; }
+  });
+  svg.addEventListener('pointermove', e => {
+    if (!drag) return; pts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pts.size === 2 && drag.dist) {
+      const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      const [x, y] = toSvg((a[0] + b[0]) / 2, (a[1] + b[1]) / 2); zoom(drag.w / (d / drag.dist) / vb.w, x, y); drag.moved = true; return;
+    }
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+    if (!drag.moved) { drag.moved = true; svg.setPointerCapture(e.pointerId); svg.classList.add('drag'); }
+    const s = toSvg(0, 0)[2]; vb.x = drag.vx - dx * s; vb.y = drag.vy - dy * s; svg.setAttribute('viewBox', `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
+  });
+  const end = e => {
+    pts.delete(e.pointerId); if (!drag) return;
+    if (!drag.moved && drag.pin) openLoc(drag.pin);
+    if (pts.size === 0) { drag = null; svg.classList.remove('drag'); drawPins(); }
+  };
+  svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
+  svg.addEventListener('keydown', e => { const p = e.target.closest('[data-pin]'); if (p && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openLoc(p.dataset.pin); } });
+  $('#mapFilters').addEventListener('click', e => { const b = e.target.closest('[data-mt]'); if (!b) return; const t = b.dataset.mt; ui.mapTypes.has(t) ? ui.mapTypes.delete(t) : ui.mapTypes.add(t); b.setAttribute('aria-pressed', ui.mapTypes.has(t)); drawPins(); });
+  $('#undOnly').onchange = e => { ui.mapUndOnly = e.target.checked; drawPins(); };
+}
+function focusLoc(id) {
+  const l = locById[id]; if (!l || l.t === 'offmap') return;
+  vb = { x: l.x - 175, y: l.y - 122.5, w: 350, h: 245 }; setVB();
+}
+
+/* ---------- details panel ---------- */
+function openPanel(html) { $('#panelBody').innerHTML = html; $('#panel').hidden = false; hydrateShots($('#panel')); $('#panel').scrollTop = 0; }
+function closePanel() { $('#panel').hidden = true; selLoc = null; drawPins(); }
+$('#panelClose').onclick = closePanel;
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#panel').hidden) closePanel(); });
+function questRow(q) {
+  return `<div class="row ${isOn(questKey(q)) ? 'done' : ''}" id="${esc(questKey(q).replace(':', '-'))}">${tick(questKey(q), 'Completed: ' + q.n)}
+  <div class="body"><div class="t">${esc(q.n)}</div>${q.d ? `<div class="d">${esc(q.d)}</div>` : ''}
+  <div class="meta">${q.loc.map(locTag).join('')}${q.it.map(i => `<span class="tag it">${esc(i)}</span>`).join('')}${wl(q.w)}</div></div></div>`;
+}
+function openLoc(id) {
+  const l = locById[id]; if (!l) return;
+  selLoc = id; drawPins();
+  const qs = SK.quests.filter(q => q.loc.includes(id));
+  const us = SK.uniques.filter(u => u.loc.includes(id));
+  const fs = SK.followers.filter(f => f.loc.includes(id));
+  const os = SK.ores.filter(o => o.loc.includes(id));
+  const ps = SK.princes.filter(p => p.loc.includes(id));
+  const k = locKey(l);
+  openPanel(`${shot(k, l.n)}<div class="pb">
+    <div><h2>${esc(l.n)}</h2><div class="meta"><span class="tag">${esc(SK.locTypes[l.t])}</span>${holdById[l.h] ? `<span class="tag">${esc(holdById[l.h].n)}</span>` : ''}</div></div>
+    <p style="margin:0">${esc(l.d)}</p>
+    <label class="tl">${tick(k, 'Discovered: ' + l.n)} Discovered</label>
+    <div>${wl(l.w || 'Skyrim:' + l.n, 'Read more on UESP')}</div>
+    ${ps.length ? `<h3>Daedric Prince</h3><div>${ps.map(p => `<span class="tag">${esc(p.n)}</span>`).join(' ')}</div>` : ''}
+    ${qs.length ? `<h3>Quests here (${count(qs.map(questKey))}/${qs.length} done)</h3><div class="mini">${qs.map(questRow).join('')}</div>` : ''}
+    ${us.length ? `<h3>Unique items</h3><div class="mini">${us.map(u => `<div class="row">${tick('u:' + slug(u.n), 'Found: ' + u.n)}<div class="body"><div class="t">${esc(u.n)}</div><div class="d">${esc(u.t)} · ${esc(u.d)}</div></div></div>`).join('')}</div>` : ''}
+    ${fs.length ? `<h3>Followers</h3><div class="meta">${fs.map(f => `<span class="tag">${esc(f.n)}</span>`).join('')}</div>` : ''}
+    ${os.length ? `<h3>Ore</h3><div class="meta">${os.map(o => `<span class="tag it">${esc(o.n)}</span>`).join('')}</div>` : ''}
+    <h3>Your notes</h3><textarea data-note="${esc(k)}" placeholder="Anything to remember about this place">${esc(S.notes[k] || '')}</textarea>
+  </div>`);
+}
+document.addEventListener('input', e => { const n = e.target.closest('[data-note]'); if (n) { S.notes[n.dataset.note] = n.value; if (!n.value) delete S.notes[n.dataset.note]; save(); } });
+
+/* ---------- quests ---------- */
+function questSection(cat, title, blurb) {
+  const qs = SK.quests.filter(q => q.cat === cat);
+  const groups = [...new Set(qs.map(q => q.g))];
+  const f = ui.qFilter;
+  const show = q => f === 'all' || (f === 'open' ? !isOn(questKey(q)) : isOn(questKey(q)));
+  return `<div class="head"><div class="grow"><h1>${esc(title)}</h1><p>${esc(blurb)}</p></div>${meter(count(qs.map(questKey)), qs.length, 'Completed')}</div>
+  <div class="bar-controls">${['all', 'open', 'done'].map(v => `<button class="chip" type="button" data-qf="${v}" aria-pressed="${f === v}">${{ all: 'All', open: 'Not completed', done: 'Completed' }[v]}</button>`).join('')}</div>
+  ${groups.map(g => { const gq = qs.filter(q => q.g === g), vis = gq.filter(show);
+    return `<section class="group"><header><h2>${esc(g)}</h2>${meter(count(gq.map(questKey)), gq.length)}</header>${vis.length ? vis.map(questRow).join('') : '<div class="empty">Nothing to show with this filter.</div>'}</section>`; }).join('')}`;
+}
+R['main-quests'] = () => questSection('main', 'Main quests', 'The Dragonborn story, plus the Dawnguard and Dragonborn DLC main lines. Tap a place to see it on the map.');
+R['side-quests'] = () => questSection('side', 'Side quests', 'Faction questlines, Daedric quests and the major side quests.');
+R['misc-quests'] = () => questSection('misc', 'Misc quests', 'Thanehoods, Hearthfire, collections, and the odd jobs of each town (the wiki keeps the full lists).');
+
+/* ---------- people & powers ---------- */
+R.followers = () => {
+  const fs = SK.followers;
+  return `<div class="head"><div class="grow"><h1>Followers</h1><p>Where to find each follower and how to recruit them. Tick the ones you have recruited.</p></div>${meter(count(fs.map(f => 'f:' + slug(f.n))), fs.length, 'Recruited')}</div>
+  <div class="cards">${fs.map(f => { const k = 'f:' + slug(f.n); return `<article class="card" id="${esc(k.replace(':', '-'))}">${shot(k, f.n)}<div class="cb">
+    <div class="ct"><h3>${esc(f.n)}</h3>${tick(k, 'Recruited: ' + f.n)}</div>
+    <dl><dt>Race</dt><dd>${esc(f.race)}</dd><dt>Where</dt><dd>${esc(f.where)}</dd><dt>Recruit</dt><dd>${esc(f.how)}</dd></dl>
+    <div class="foot2">${f.loc.map(locTag).join('')}${dlcTag(f.dlc)}${wl(f.w)}</div></div></article>`; }).join('')}</div>`;
+};
+R.races = () => `<div class="head"><div class="grow"><h1>Races</h1><p>The ten playable races, their racial powers and the skills they start strong in.</p></div></div>
+  <div class="cards">${SK.races.map(r => `<article class="card">${shot('r:' + slug(r.n), r.n)}<div class="cb"><h3>${esc(r.n)}${r.aka ? ` <span class="note">(${esc(r.aka)})</span>` : ''}</h3><p>${esc(r.d)}</p>
+    <dl><dt>Power</dt><dd>${esc(r.power)}</dd><dt>Skills</dt><dd>${esc(r.skills)}</dd></dl><div class="foot2">${wl(r.w)}</div></div></article>`).join('')}</div>`;
+R.daedra = () => {
+  const ps = SK.princes;
+  return `<div class="head"><div class="grow"><h1>Daedric Princes</h1><p>Each Prince, their quest and the artifact it gives. Tick the quest when done.</p></div>${meter(ps.filter(p => { const q = SK.quests.find(x => x.n === p.q); return q && isOn(questKey(q)); }).length, ps.length, 'Quests done')}</div>
+  <div class="cards">${ps.map(p => { const q = SK.quests.find(x => x.n === p.q); return `<article class="card">${shot('dp:' + slug(p.n), p.n)}<div class="cb">
+    <div class="ct"><h3>${esc(p.n)}</h3>${q ? tick(questKey(q), 'Quest completed: ' + p.q) : ''}</div><p>${esc(p.d)}</p>
+    <dl><dt>Sphere</dt><dd>${esc(p.sphere)}</dd><dt>Quest</dt><dd>${q ? `${esc(p.q)} · ${wl(q.w, 'quest')}` : esc(p.q)}</dd><dt>Artifact</dt><dd>${esc(p.art)}</dd></dl>
+    <div class="foot2">${p.loc.map(locTag).join('')}${wl(p.w)}</div></div></article>`; }).join('')}</div>`;
+};
+R.divines = () => `<div class="head"><div class="grow"><h1>The Nine Divines</h1><p>The gods of the Empire, the blessing their shrines grant, and the quests and amulets tied to them.</p></div>${meter(count(SK.divines.map(d => 'dv:' + slug(d.n))), 9, 'Blessings received')}</div>
+  <div class="cards">${SK.divines.map(d => { const k = 'dv:' + slug(d.n); return `<article class="card">${shot(k, d.n)}<div class="cb"><div class="ct"><h3>${esc(d.n)}</h3>${tick(k, 'Blessing received: ' + d.n)}</div><p>${esc(d.d)}</p>
+    <dl><dt>Sphere</dt><dd>${esc(d.sphere)}</dd><dt>Shrine</dt><dd>${esc(d.bless)}</dd><dt>Quest / item</dt><dd>${esc(d.rel)}</dd></dl><div class="foot2">${wl(d.w)}</div></div></article>`; }).join('')}</div>`;
+
+/* ---------- alchemy ---------- */
+const ING = SK.ingredients, ingBy = Object.fromEntries(ING.map(i => [i.n, i]));
+const ALL_FX = [...new Set(ING.flatMap(i => i.fx))].sort();
+function brew(names) {
+  const list = names.filter(Boolean).map(n => ingBy[n]); if (list.length < 2) return [];
+  return ALL_FX.filter(e => list.filter(i => i.fx.includes(e)).length >= 2);
+}
+const fxChips = (fx, hit = []) => `<div class="fx">${fx.map(e => `<span class="${SK.isGood(e) ? '' : 'bad'} ${hit.includes(e) ? 'hit' : ''}">${esc(e)}</span>`).join('')}</div>`;
+R.alchemy = () => {
+  const opts = sel => `<option value="">Choose ingredient</option>` + ING.map(i => `<option ${i.n === sel ? 'selected' : ''}>${esc(i.n)}</option>`).join('');
+  return `<div class="head"><div class="grow"><h1>Alchemy</h1><p>All ${ING.length} base, Dawnguard, Dragonborn and Hearthfire ingredients with their four effects. Tick what you have discovered, mix in the potion maker, or find recipes for an effect.</p></div>${meter(count(ING.map(i => 'i:' + slug(i.n))), ING.length, 'Collected')}</div>
+  <div class="two" style="margin-bottom:16px">
+    <div class="box"><h2>Potion maker</h2><p class="note">Pick two or three ingredients. Effects shared by at least two of them go into the potion.</p>
+      <div style="display:grid;gap:8px">${[0, 1, 2].map(n => `<select data-pot="${n}" aria-label="Ingredient ${n + 1}">${opts(ui.pot[n])}</select>`).join('')}</div>
+      <div class="result" id="potRes" style="margin-top:10px"></div></div>
+    <div class="box"><h2>Recipe finder</h2><p class="note">Choose an effect to see every ingredient that has it and the best pairs.</p>
+      <select id="recFx" aria-label="Effect"><option value="">Choose effect</option>${ALL_FX.map(e => `<option ${e === ui.alcFx ? 'selected' : ''}>${esc(e)}</option>`).join('')}</select>
+      <div class="result" id="recRes" style="margin-top:10px"></div></div>
+  </div>
+  <div class="bar-controls">${['all', 'base', 'DG', 'DB', 'HF'].map(s => `<button class="chip" type="button" data-src="${s}" aria-pressed="${ui.alcSrc === s}">${{ all: 'All', base: 'Base game', DG: 'Dawnguard', DB: 'Dragonborn', HF: 'Hearthfire' }[s]}</button>`).join('')}
+    <input class="txt" id="alcQ" type="search" placeholder="Filter ingredients" value="${esc(ui.alcQ)}" aria-label="Filter ingredients"></div>
+  <div class="tw"><table class="stack"><thead><tr><th>Have</th><th>Ingredient</th><th>Effects</th><th>Source</th><th>Wiki &amp; pictures</th></tr></thead><tbody id="ingBody"></tbody></table></div>
+  <section class="group" style="margin-top:16px"><header><h2>Creation Club ingredients</h2></header>${SK.ccIngredients.map(c => `<div class="row"><div class="body"><div class="t">${esc(c.n)}</div><div class="d">${esc(c.d)}</div><div class="meta">${wl(c.w)}</div></div></div>`).join('')}
+  <div class="row"><div class="body d">CC effects are not in this guide yet, so they are left out of the potion maker.</div></div></section>`;
+};
+function alchemyBind() {
+  const draw = () => {
+    const q = ui.alcQ.toLowerCase();
+    const rows = ING.filter(i => (ui.alcSrc === 'all' || i.src === ui.alcSrc) && (!q || i.n.toLowerCase().includes(q) || i.fx.some(e => e.toLowerCase().includes(q))));
+    $('#ingBody').innerHTML = rows.map(i => { const k = 'i:' + slug(i.n); return `<tr id="${esc(k.replace(':', '-'))}"><td class="c">${tick(k, 'Collected: ' + i.n)}</td><td><b>${esc(i.n)}</b></td><td>${fxChips(i.fx, ui.alcFx ? [ui.alcFx] : [])}</td><td>${esc(dlcName[i.src] || 'Base game')}</td><td>${wl((i.src === 'DG' ? 'Dawnguard:' : i.src === 'DB' ? 'Dragonborn:' : i.src === 'HF' ? 'Hearthfire:' : 'Skyrim:') + i.n, 'UESP')}</td></tr>`; }).join('') || '<tr><td colspan="5" class="empty">No ingredients match.</td></tr>';
+    const fx = brew(ui.pot);
+    $('#potRes').innerHTML = ui.pot.filter(Boolean).length < 2 ? '<span class="note">Pick at least two ingredients.</span>' : fx.length ? `<b>${fx.some(e => !SK.isGood(e)) && fx.some(SK.isGood) ? 'Mixed potion' : fx.every(SK.isGood) ? 'Potion' : 'Poison'}</b> with ${fx.length} effect${fx.length > 1 ? 's' : ''}:${fxChips(fx)}${ui.pot.filter(Boolean).some(n => !fx.some(e => ingBy[n].fx.includes(e))) ? '<p class="note">One ingredient adds nothing and will be wasted.</p>' : ''}` : '<span class="note">These ingredients share no effects. Nothing would be made.</span>';
+    const e = ui.alcFx;
+    if (!e) { $('#recRes').innerHTML = '<span class="note">No effect chosen.</span>'; return; }
+    const has = ING.filter(i => i.fx.includes(e));
+    const pairs = [];
+    for (let a = 0; a < has.length; a++) for (let b = a + 1; b < has.length; b++) { const f = brew([has[a].n, has[b].n]); pairs.push([has[a].n, has[b].n, f]); }
+    pairs.sort((x, y) => (y[2].filter(SK.isGood(e) ? SK.isGood : z => !SK.isGood(z)).length - y[2].length * .01) - (x[2].filter(SK.isGood(e) ? SK.isGood : z => !SK.isGood(z)).length - x[2].length * .01));
+    $('#recRes').innerHTML = `<p style="margin:0 0 6px"><b>${has.length}</b> ingredients have ${esc(e)}: ${has.map(i => esc(i.n)).join(', ')}.</p><b>Strong pairs</b>${pairs.slice(0, 6).map(p => `<div style="margin-top:6px">${esc(p[0])} + ${esc(p[1])}${fxChips(p[2], [e])}</div>`).join('')}`;
+  };
+  document.querySelectorAll('[data-pot]').forEach(s => s.onchange = () => { ui.pot[+s.dataset.pot] = s.value; draw(); });
+  $('#recFx').onchange = e => { ui.alcFx = e.target.value; draw(); };
+  $('#alcQ').oninput = e => { ui.alcQ = e.target.value; draw(); };
+  document.querySelectorAll('[data-src]').forEach(b => b.onclick = () => { ui.alcSrc = b.dataset.src; document.querySelectorAll('[data-src]').forEach(x => x.setAttribute('aria-pressed', x === b)); draw(); });
+  draw();
+}
+
+/* ---------- enchanting ---------- */
+R.enchanting = () => {
+  const es = SK.enchants.filter(e => ui.encKind === 'all' || e.k === ui.encKind);
+  return `<div class="head"><div class="grow"><h1>Enchanting</h1><p>Every enchantment you can learn by disenchanting, the slots it goes on, and what to disenchant. Tick the ones you have learnt.</p></div>${meter(count(SK.enchants.map(e => 'e:' + slug(e.n))), SK.enchants.length, 'Learnt')}</div>
+  <div class="bar-controls">${['all', 'Weapon', 'Apparel'].map(k => `<button class="chip" type="button" data-ek="${k}" aria-pressed="${ui.encKind === k}">${k === 'all' ? 'All' : k}</button>`).join('')}</div>
+  <div class="tw"><table class="stack"><thead><tr><th>Learnt</th><th>Enchantment</th><th>Type</th><th>Slots</th><th>Learn from</th><th>Wiki</th></tr></thead><tbody>
+  ${es.map(e => { const k = 'e:' + slug(e.n); return `<tr id="${esc(k.replace(':', '-'))}"><td class="c">${tick(k, 'Learnt: ' + e.n)}</td><td><b>${esc(e.n)}</b></td><td>${esc(e.k)}</td><td>${esc(e.slots)}</td><td>${esc(e.d)}</td><td>${wl(e.w, 'UESP')}</td></tr>`; }).join('')}</tbody></table></div>`;
+};
+
+/* ---------- spells ---------- */
+R.spells = () => {
+  const tab = ui.spellTab, schools = ['All', 'Alteration', 'Conjuration', 'Destruction', 'Illusion', 'Restoration'], lv = ['Novice', 'Apprentice', 'Adept', 'Expert', 'Master'];
+  const sp = SK.spells.filter(s => ui.spellSchool === 'All' || s.s === ui.spellSchool).sort((a, b) => lv.indexOf(a.lv) - lv.indexOf(b.lv));
+  return `<div class="head"><div class="grow"><h1>Spells & shouts</h1><p>Spells by school and level, and every dragon shout with its three words.</p></div>${tab === 'spells' ? meter(count(SK.spells.map(s => 'sp:' + slug(s.n))), SK.spells.length, 'Learnt') : meter(count(SK.shouts.map(s => 'sh:' + slug(s.n))), SK.shouts.length, 'Shouts unlocked')}</div>
+  <div class="bar-controls"><button class="chip" type="button" data-st="spells" aria-pressed="${tab === 'spells'}">Spells</button><button class="chip" type="button" data-st="shouts" aria-pressed="${tab === 'shouts'}">Shouts</button>
+  ${tab === 'spells' ? `<select id="school" aria-label="School">${schools.map(s => `<option ${s === ui.spellSchool ? 'selected' : ''}>${s}</option>`).join('')}</select>` : ''}</div>
+  ${tab === 'spells' ? `<div class="tw"><table class="stack"><thead><tr><th>Learnt</th><th>Spell</th><th>School</th><th>Level</th><th>Wiki</th></tr></thead><tbody>
+    ${sp.map(s => { const k = 'sp:' + slug(s.n); return `<tr id="${esc(k.replace(':', '-'))}"><td class="c">${tick(k, 'Learnt: ' + s.n)}</td><td><b>${esc(s.n)}</b> ${dlcTag(s.dlc)}</td><td>${esc(s.s)}</td><td>${esc(s.lv)}</td><td>${wl((s.dlc === 'DG' ? 'Dawnguard:' : s.dlc === 'DB' ? 'Dragonborn:' : 'Skyrim:') + s.n, 'UESP')}</td></tr>`; }).join('')}</tbody></table></div>`
+  : `<div class="tw"><table class="stack"><thead><tr><th>All 3 words</th><th>Shout</th><th>Words</th><th>Effect</th><th>Wiki</th></tr></thead><tbody>
+    ${SK.shouts.map(s => { const k = 'sh:' + slug(s.n); return `<tr id="${esc(k.replace(':', '-'))}"><td class="c">${tick(k, 'All words learnt: ' + s.n)}</td><td><b>${esc(s.n)}</b> ${dlcTag(s.dlc)}</td><td><i>${esc(s.words)}</i></td><td>${esc(s.d)}</td><td>${wl((s.dlc === 'DG' ? 'Dawnguard:' : s.dlc === 'DB' ? 'Dragonborn:' : 'Skyrim:') + s.n, 'UESP')}</td></tr>`; }).join('')}</tbody></table></div>`}`;
+};
+
+/* ---------- perks ---------- */
+const perkKey = (t, p) => t + '|' + p;
+const spent = () => Object.values(S.perks).reduce((a, b) => a + b, 0);
+R.perks = () => {
+  const t = ui.tree, tree = SK.perkTrees[t], ord = !!S.mods.ordinator;
+  const inTree = tree.reduce((a, p) => a + (S.perks[perkKey(t, p[0])] || 0), 0), maxTree = tree.reduce((a, p) => a + p[1], 0);
+  return `<div class="head"><div class="grow"><h1>Perks</h1><p>Plan your build: tap the circles to take perk ranks. The game gives one perk point per level, plus a few from Legendary skills and the Oghma Infinium.</p></div>
+    <div class="meter">Perk points spent <b>${spent()}</b> · reaches level <b>${spent() + 1}</b></div></div>
+  <div class="bar-controls"><select id="tree" aria-label="Skill tree">${Object.entries(SK.skillGroup).map(([g, l]) => `<optgroup label="${g}">${l.map(s => `<option ${s === t ? 'selected' : ''}>${s}</option>`).join('')}</optgroup>`).join('')}</select>
+    <label class="tl"><input class="tick" type="checkbox" id="ordT" ${ord ? 'checked' : ''}> Ordinator installed</label>
+    <button class="btn sm" type="button" id="perkClear">Clear this tree</button> ${meter(inTree, maxTree, t)}</div>
+  ${ord ? `<div class="ordbox"><h3>Ordinator: ${esc(t)}</h3><p style="margin:6px 0">${esc(SK.ordinator[t])}</p><p class="note" style="margin:0">Ordinator replaces the vanilla trees with over 400 perks. The planner below still shows vanilla perks; use the <a href="https://www.nexusmods.com/skyrimspecialedition/mods/1137" target="_blank" rel="noopener">Ordinator page ↗</a> for its full tree.</p></div>` : ''}
+  <div class="perks">${tree.map(([n, r, req]) => { const have = S.perks[perkKey(t, n)] || 0; return `<div class="perk"><div><b>${esc(n)}</b> <span class="req">· needs ${esc(t)} ${req}${r > 1 ? `, ${r} ranks` : ''}</span></div>
+    <div class="pips">${Array.from({ length: r }, (_, i) => `<button class="pip ${i < have ? 'on' : ''}" type="button" data-perk="${esc(n)}" data-r="${i + 1}" aria-label="${esc(n)} rank ${i + 1}" aria-pressed="${i < have}">${i + 1}</button>`).join('')}</div>${wl('Skyrim:' + n, 'UESP')}</div>`; }).join('')}</div>`;
+};
+function perksBind() {
+  $('#tree').onchange = e => { ui.tree = e.target.value; render(); };
+  $('#ordT').onchange = e => { S.mods.ordinator = e.target.checked; save(); render(); };
+  $('#perkClear').onclick = () => { SK.perkTrees[ui.tree].forEach(p => delete S.perks[perkKey(ui.tree, p[0])]); save(); render(); };
+  document.querySelectorAll('[data-perk]').forEach(b => b.onclick = () => {
+    const k = perkKey(ui.tree, b.dataset.perk), r = +b.dataset.r, cur = S.perks[k] || 0;
+    const nv = cur === r ? r - 1 : r; if (nv) S.perks[k] = nv; else delete S.perks[k]; save(); render();
+  });
+}
+
+/* ---------- smithing ---------- */
+R.smithing = () => {
+  const tab = ui.smithTab;
+  const pieces = SK.armorPieces, wtypes = SK.weaponTypes;
+  const noShield = new Set(['Scaled', 'Steel Plate', 'Leather']), noBow = new Set(['Iron', 'Steel']);
+  const hasA = (m, p) => !(p === 'Shield' && noShield.has(m.n)), hasW = (m, p) => !(p === 'Bow' && noBow.has(m.n));
+  const armKeys = SK.materials.flatMap(m => pieces.filter(p => hasA(m, p)).map(p => 'sa:' + slug(m.n + ' ' + p)));
+  const wKeys = SK.weaponMaterials.flatMap(m => wtypes.filter(p => hasW(m, p)).map(p => 'sw:' + slug(m.n + ' ' + p)));
+  const head = `<div class="head"><div class="grow"><h1>Smithing</h1><p>What each material needs, which perk unlocks it, a checklist of every piece you have forged, and where to mine the ore.</p></div>
+    ${tab === 'armor' ? meter(count(armKeys), armKeys.length, 'Armour forged') : tab === 'weapons' ? meter(count(wKeys), wKeys.length, 'Weapons forged') : ''}</div>
+    <div class="bar-controls">${[['armor', 'Armour'], ['weapons', 'Weapons'], ['ore', 'Ore & mines']].map(([k, n]) => `<button class="chip" type="button" data-sm="${k}" aria-pressed="${tab === k}">${n}</button>`).join('')}</div>`;
+  if (tab === 'ore') return head + `<div class="cards">${SK.ores.map(o => `<article class="card"><div class="cb"><h3>${esc(o.n)}</h3><p>${esc(o.d)}</p><dl><dt>Makes</dt><dd>${esc(o.gives)}</dd></dl><div class="foot2">${o.loc.map(locTag).join('') || '<span class="note">Scattered veins</span>'}${wl('Skyrim:' + o.n.replace(' Ore', ''))}</div></div></article>`).join('')}</div>`;
+  const isA = tab === 'armor', mats = isA ? SK.materials : SK.weaponMaterials, cols = isA ? pieces : wtypes, pre = isA ? 'sa:' : 'sw:';
+  const has = isA ? hasA : hasW;
+  return head + `<div class="tw" style="margin-bottom:16px"><table class="stack"><thead><tr><th>Material</th>${isA ? '<th>Weight</th>' : ''}<th>Perk needed</th><th>Materials</th>${isA ? '<th>Improve with</th>' : ''}</tr></thead><tbody>
+    ${mats.map(m => `<tr><td><b>${esc(m.n)}</b></td>${isA ? `<td>${esc(m.k)}</td>` : ''}<td>${esc(m.perk)}</td><td>${esc(m.mats)}</td>${isA ? `<td>${esc(m.imp)}</td>` : ''}</tr>`).join('')}</tbody></table></div>
+    <p class="note">Exact counts per piece vary; open the UESP smithing page for each item's full recipe: ${wl('Skyrim:Smithing', 'Smithing on UESP')}</p>
+    <h2 style="margin:16px 0 8px">${isA ? 'Armour' : 'Weapon'} checklist</h2>
+    <div class="tw"><table class="grid-check"><thead><tr><th>Material</th>${cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>
+    ${mats.map(m => `<tr><td><b>${esc(m.n)}</b></td>${cols.map(c => has(m, c) ? `<td>${tick(pre + slug(m.n + ' ' + c), m.n + ' ' + c)}</td>` : '<td class="na">—</td>').join('')}</tr>`).join('')}</tbody></table></div>`;
+};
+
+/* ---------- books ---------- */
+R.books = () => {
+  const kinds = ['all', 'Lore', 'Skill', 'Quest'];
+  const bs = SK.books.filter(b => ui.bookKind === 'all' || b.k.startsWith(ui.bookKind));
+  return `<div class="head"><div class="grow"><h1>Books</h1><p>A reading list of notable lore books, skill books and quest books. Each links to the full text on UESP and to readings you can listen to.</p></div>${meter(count(SK.books.map(b => 'b:' + slug(b.n))), SK.books.length, 'Read')}</div>
+  <div class="bar-controls">${kinds.map(k => `<button class="chip" type="button" data-bk="${k}" aria-pressed="${ui.bookKind === k}">${k === 'all' ? 'All' : k === 'Skill' ? 'Skill books' : k}</button>`).join('')}</div>
+  <div class="tw"><table class="stack"><thead><tr><th>Read</th><th>Title</th><th>Kind</th><th>Note</th><th>Read or listen</th></tr></thead><tbody>
+  ${bs.map(b => { const k = 'b:' + slug(b.n); return `<tr id="${esc(k.replace(':', '-'))}"><td class="c">${tick(k, 'Read: ' + b.n)}</td><td><b>${esc(b.n)}</b></td><td>${esc(b.k)}</td><td>${esc(b.d)}</td><td>${wl(b.w, 'Text')} · <a class="wl" href="https://www.youtube.com/results?search_query=${encodeURIComponent('Skyrim book club ' + b.n)}" target="_blank" rel="noopener">Book club reading ↗</a></td></tr>`; }).join('')}</tbody></table></div>`;
+};
+
+/* ---------- unique items ---------- */
+R.uniques = () => {
+  const lotd = !!S.mods.lotd, us = SK.uniques;
+  return `<div class="head"><div class="grow"><h1>Unique items</h1><p>Artifacts, named weapons and Dragon Priest masks: where they are and what they do.${lotd ? ' Legacy of the Dragonborn is on, so you can also tick items displayed in the museum.' : ''}</p></div>
+    ${meter(count(us.map(u => 'u:' + slug(u.n))), us.length, 'Found')}${lotd ? meter(count(us.map(u => 'm:' + slug(u.n))), us.length, 'Displayed') : ''}</div>
+  <div class="cards">${us.map(u => { const k = 'u:' + slug(u.n); return `<article class="card" id="${esc(k.replace(':', '-'))}">${shot(k, u.n)}<div class="cb">
+    <div class="ct"><h3>${esc(u.n)}</h3>${tick(k, 'Found: ' + u.n)}</div><p>${esc(u.d)}</p>
+    <dl><dt>Type</dt><dd>${esc(u.t)}</dd><dt>Where</dt><dd>${esc(u.where)}</dd></dl>
+    ${lotd ? `<label class="tl">${tick('m:' + slug(u.n), 'Displayed in museum: ' + u.n)} Displayed in the museum</label>` : ''}
+    <div class="foot2">${u.loc.map(locTag).join('')}${wl(u.w)}</div></div></article>`; }).join('')}</div>`;
+};
+
+/* ---------- creation club ---------- */
+R.cc = () => {
+  const F = SK.fishing, hs = SK.homes;
+  return `<div class="head"><div class="grow"><h1>Creation Club</h1><p>Fishing and player homes, including the Hearthfire, Dragonborn and Anniversary Edition homes.</p></div></div>
+  <div class="two"><div class="box"><h2>Fishing</h2><p>${esc(F.intro)}</p><ul>${F.tips.map(t => `<li>${esc(t)}</li>`).join('')}</ul>${wl('Skyrim:Fishing', 'Fishing on UESP')}</div>
+  <div class="box"><h2>Fish caught ${meter(count(F.fish.map(f => 'fi:' + slug(f))), F.fish.length)}</h2><div class="perks" style="grid-template-columns:repeat(auto-fill,minmax(min(100%,180px),1fr))">${F.fish.map(f => `<label class="tl">${tick('fi:' + slug(f), 'Caught: ' + f)} ${esc(f)}</label>`).join('')}</div><p class="note">Species list is a guide; check UESP for where each one lives.</p></div></div>
+  <section class="group" style="margin-top:16px"><header><h2>Player homes</h2>${meter(count(hs.map(h => 'h:' + slug(h.n))), hs.length, 'Owned')}</header>
+  ${hs.map(h => { const k = 'h:' + slug(h.n); return `<div class="row ${isOn(k) ? 'done' : ''}">${tick(k, 'Owned: ' + h.n)}<div class="body"><div class="t">${esc(h.n)} ${dlcTag(h.src)}</div><div class="d">${esc(h.where)} · ${esc(h.d)}</div><div class="meta">${h.loc.map(locTag).join('')}${wl(h.w)}</div></div></div>`; }).join('')}</section>`;
+};
+
+/* ---------- mods ---------- */
+R.mods = () => `<div class="head"><div class="grow"><h1>Mod support</h1><p>Turn on the mods you play with. Each one adds its own checklist here, and Legacy of the Dragonborn adds museum tracking to Unique items. Ordinator is switched on from the Perks page.</p></div></div>
+  <div class="cards">${SK.mods.map(m => { const on = !!S.mods[m.id]; return `<article class="card"><div class="cb">
+    <div class="ct"><h3>${esc(m.n)}</h3><label class="tl"><input class="tick" type="checkbox" data-mod="${m.id}" ${on ? 'checked' : ''} aria-label="I use ${esc(m.n)}"> I use it</label></div>
+    <p>${esc(m.d)}</p>
+    ${on ? `<h3 style="font-size:15px;margin-top:6px">${esc(m.listName)} ${meter(count(m.list.map(x => 'mod:' + m.id + ':' + slug(x))), m.list.length)}</h3>
+      <div>${m.list.map(x => `<label class="tl" style="display:flex">${tick('mod:' + m.id + ':' + slug(x), x)} ${esc(x)}</label>`).join('')}</div>` : ''}
+    <div class="foot2"><a class="wl" href="${esc(m.url)}" target="_blank" rel="noopener">Nexus Mods page ↗</a></div></div></article>`; }).join('')}
+  <article class="card"><div class="cb"><div class="ct"><h3>Ordinator - Perks of Skyrim</h3><label class="tl"><input class="tick" type="checkbox" data-mod="ordinator" ${S.mods.ordinator ? 'checked' : ''} aria-label="I use Ordinator"> I use it</label></div>
+  <p>Perk overhaul with over 400 perks. When on, the Perks page shows what Ordinator changes in each tree.</p><div class="foot2"><a class="wl" href="#perks">Open Perks</a> <a class="wl" href="https://www.nexusmods.com/skyrimspecialedition/mods/1137" target="_blank" rel="noopener">Nexus Mods page ↗</a></div></div></article></div>`;
+
+/* ---------- progress / backup ---------- */
+function stats() {
+  const vis = SK.locs.filter(l => l.t !== 'offmap');
+  const rows = [
+    ['map', 'Places discovered', vis.map(locKey)],
+    ['main-quests', 'Main quests', SK.quests.filter(q => q.cat === 'main').map(questKey)],
+    ['side-quests', 'Side quests', SK.quests.filter(q => q.cat === 'side').map(questKey)],
+    ['misc-quests', 'Misc quests', SK.quests.filter(q => q.cat === 'misc').map(questKey)],
+    ['followers', 'Followers recruited', SK.followers.map(f => 'f:' + slug(f.n))],
+    ['divines', 'Blessings', SK.divines.map(d => 'dv:' + slug(d.n))],
+    ['alchemy', 'Ingredients', ING.map(i => 'i:' + slug(i.n))],
+    ['enchanting', 'Enchantments learnt', SK.enchants.map(e => 'e:' + slug(e.n))],
+    ['spells', 'Spells learnt', SK.spells.map(s => 'sp:' + slug(s.n))],
+    ['spells', 'Shouts unlocked', SK.shouts.map(s => 'sh:' + slug(s.n))],
+    ['books', 'Books read', SK.books.map(b => 'b:' + slug(b.n))],
+    ['uniques', 'Unique items found', SK.uniques.map(u => 'u:' + slug(u.n))],
+    ['cc', 'Homes owned', SK.homes.map(h => 'h:' + slug(h.n))]
+  ];
+  return rows.map(([s, n, ks]) => ({ s, n, d: count(ks), t: ks.length }));
+}
+function updateOverall() {
+  const st = stats(), d = st.reduce((a, b) => a + b.d, 0), t = st.reduce((a, b) => a + b.t, 0);
+  $('#overall').innerHTML = `<b>${t ? Math.round(d / t * 100) : 0}%</b> complete`;
+}
+R.progress = () => `<div class="head"><div class="grow"><h1>Progress</h1><p>Your ticks, notes and perk plan are saved in this browser only. Copy a backup to move them to another device or browser.</p></div></div>
+  <div class="stats">${stats().map(s => `<a href="#${s.s}"><b>${esc(s.n)}</b>${meter(s.d, s.t)}</a>`).join('')}</div>
+  <div class="two" style="margin-top:16px"><div class="box"><h2>Backup</h2><p class="note">Copies your progress as text. Screenshots stay in this browser and are not included.</p>
+    <textarea id="bk" readonly aria-label="Backup text">${esc(JSON.stringify(S))}</textarea><div style="display:flex;gap:8px;margin-top:8px"><button class="btn pri" type="button" id="copyBk">Copy backup</button><span id="copyMsg" class="note" aria-live="polite"></span></div></div>
+  <div class="box"><h2>Restore</h2><p class="note">Paste a backup here. It replaces your current progress.</p><textarea id="rs" aria-label="Paste backup"></textarea>
+    <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn" type="button" id="doRs">Restore</button><button class="btn" type="button" id="doReset">Start a new playthrough</button><span id="rsMsg" class="note" aria-live="polite"></span></div></div></div>`;
+function progressBind() {
+  $('#copyBk').onclick = () => { const t = $('#bk'); navigator.clipboard?.writeText(t.value).then(() => $('#copyMsg').textContent = 'Copied.', () => { t.select(); $('#copyMsg').textContent = 'Select-all done: press Ctrl/Cmd+C.'; }) ?? (t.select(), $('#copyMsg').textContent = 'Press Ctrl/Cmd+C to copy.'); };
+  $('#doRs').onclick = () => { try { const v = JSON.parse($('#rs').value); if (!v || typeof v.c !== 'object') throw 0; S = Object.assign({ c: {}, notes: {}, mods: {}, perks: {} }, v); save(); render(); $('#rsMsg').textContent = 'Restored.'; } catch (e) { $('#rsMsg').textContent = 'That is not a valid backup.'; } };
+  let armed = false;
+  $('#doReset').onclick = e => { if (!armed) { armed = true; e.target.textContent = 'Tap again to clear all ticks'; return; } S = { c: {}, notes: {}, mods: S.mods, perks: {} }; save(); render(); };
+}
+
+/* ---------- search ---------- */
+function searchIndex() {
+  const out = [];
+  SK.locs.forEach(l => out.push({ n: l.n, k: 'Place', go: () => { location.hash = '#map'; setTimeout(() => { focusLoc(l.id); openLoc(l.id); }, 30); } }));
+  SK.quests.forEach(q => out.push({ n: q.n, k: q.g + ' quest', go: () => goTo(q.cat + '-quests', questKey(q)) }));
+  SK.followers.forEach(f => out.push({ n: f.n, k: 'Follower', go: () => goTo('followers', 'f:' + slug(f.n)) }));
+  SK.races.forEach(r => out.push({ n: r.n, k: 'Race', go: () => goTo('races') }));
+  SK.princes.forEach(p => out.push({ n: p.n, k: 'Daedric Prince', go: () => goTo('daedra') }));
+  SK.divines.forEach(d => out.push({ n: d.n, k: 'Divine', go: () => goTo('divines') }));
+  ING.forEach(i => out.push({ n: i.n, k: 'Ingredient', go: () => { ui.alcQ = i.n; goTo('alchemy', 'i:' + slug(i.n)); } }));
+  ALL_FX.forEach(e => out.push({ n: e, k: 'Alchemy effect', go: () => { ui.alcFx = e; goTo('alchemy'); } }));
+  SK.enchants.forEach(e => out.push({ n: e.n, k: 'Enchantment', go: () => { ui.encKind = 'all'; goTo('enchanting', 'e:' + slug(e.n)); } }));
+  SK.spells.forEach(s => out.push({ n: s.n, k: s.s + ' spell', go: () => { ui.spellTab = 'spells'; ui.spellSchool = 'All'; goTo('spells', 'sp:' + slug(s.n)); } }));
+  SK.shouts.forEach(s => out.push({ n: s.n + ' (' + s.words + ')', k: 'Shout', go: () => { ui.spellTab = 'shouts'; goTo('spells', 'sh:' + slug(s.n)); } }));
+  Object.entries(SK.perkTrees).forEach(([t, ps]) => ps.forEach(p => out.push({ n: p[0], k: t + ' perk', go: () => { ui.tree = t; goTo('perks'); } })));
+  SK.books.forEach(b => out.push({ n: b.n, k: 'Book', go: () => { ui.bookKind = 'all'; goTo('books', 'b:' + slug(b.n)); } }));
+  SK.uniques.forEach(u => out.push({ n: u.n, k: 'Unique item', go: () => goTo('uniques', 'u:' + slug(u.n)) }));
+  SK.homes.forEach(h => out.push({ n: h.n, k: 'Player home', go: () => goTo('cc') }));
+  SK.mods.forEach(m => out.push({ n: m.n, k: 'Mod', go: () => goTo('mods') }));
+  return out;
+}
+let IDX = null, results = [];
+function goTo(sec, key) {
+  if (location.hash !== '#' + sec) location.hash = '#' + sec; else render();
+  if (key) setTimeout(() => { const el = document.getElementById(key.replace(':', '-')); if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('flash'); } }, 60);
+}
+$('#searchForm').addEventListener('submit', e => { e.preventDefault(); ui.search = $('#q').value.trim(); if (location.hash !== '#search') location.hash = '#search'; else render(); });
+$('#q').addEventListener('input', e => { ui.search = e.target.value.trim(); if (ui.search.length > 1) { if (location.hash !== '#search') location.hash = '#search'; else render(true); } });
+R.search = () => {
+  IDX = IDX || searchIndex();
+  const q = ui.search.toLowerCase();
+  results = q ? IDX.filter(r => r.n.toLowerCase().includes(q) || r.k.toLowerCase().includes(q)).slice(0, 80) : [];
+  return `<div class="head"><div class="grow"><h1>Search</h1><p>${q ? `${results.length} result${results.length === 1 ? '' : 's'} for “${esc(ui.search)}”.` : 'Type in the search box above.'}</p></div></div>
+  <section class="group">${results.map((r, i) => `<div class="row"><div class="body"><button class="tag" type="button" data-res="${i}" style="font-size:16px;min-height:36px">${esc(r.n)}</button> <span class="note">${esc(r.k)}</span></div></div>`).join('') || '<div class="empty">Nothing found.</div>'}</section>`;
+};
+
+/* ---------- render & events ---------- */
+function current() { const h = location.hash.slice(1); return R[h] ? h : 'map'; }
+function render(keepFocus) {
+  const s = current();
+  document.querySelectorAll('#nav a').forEach(a => a.toggleAttribute('aria-current', a.dataset.s === s));
+  $('#main').innerHTML = R[s]();
+  document.title = (SECTIONS.find(x => x[0] === s)?.[1] || 'Search') + ' · Skyrim Companion';
+  if (s === 'map') bindMap();
+  if (s === 'alchemy') alchemyBind();
+  if (s === 'perks') perksBind();
+  if (s === 'progress') progressBind();
+  hydrateShots($('#main'));
+  if (!keepFocus && s !== 'search') $('#nav a[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+window.addEventListener('hashchange', () => { if (current() !== 'map') $('#panel').hidden = true; render(); if (current() !== 'search') window.scrollTo(0, 0); });
+
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.matches('.tick[data-k]')) {
+    setOn(t.dataset.k, t.checked);
+    document.querySelectorAll(`.tick[data-k="${CSS.escape(t.dataset.k)}"]`).forEach(x => { x.checked = t.checked; x.closest('.row')?.classList.toggle('done', t.checked); });
+    if (t.dataset.k.startsWith('loc:')) drawPins();
+    const s = current();
+    if (t.closest('#main') && s !== 'map' && s !== 'alchemy' && s !== 'search') { const y = window.scrollY; render(true); window.scrollTo(0, y); }
+    else if (s === 'map') { const m = $('#main .meter'); if (m) { const vis = SK.locs.filter(l => l.t !== 'offmap'); m.outerHTML = meter(count(vis.map(locKey)), vis.length, 'Discovered'); } }
+  }
+  if (t.matches('[data-mod]')) { S.mods[t.dataset.mod] = t.checked; save(); const y = window.scrollY; render(true); window.scrollTo(0, y); }
+});
+document.addEventListener('click', e => {
+  const t = e.target;
+  const add = t.closest('[data-addshot]'); if (add) { shotTarget = add.dataset.addshot; $('#shotInput').click(); return; }
+  const lc = t.closest('[data-loc]'); if (lc) { const id = lc.dataset.loc; if (current() !== 'map') { location.hash = '#map'; setTimeout(() => { focusLoc(id); openLoc(id); }, 40); } else { focusLoc(id); openLoc(id); } return; }
+  const qf = t.closest('[data-qf]'); if (qf) { ui.qFilter = qf.dataset.qf; render(true); return; }
+  const ek = t.closest('[data-ek]'); if (ek) { ui.encKind = ek.dataset.ek; render(true); return; }
+  const st = t.closest('[data-st]'); if (st) { ui.spellTab = st.dataset.st; render(true); return; }
+  const sm = t.closest('[data-sm]'); if (sm) { ui.smithTab = sm.dataset.sm; render(true); return; }
+  const bk = t.closest('[data-bk]'); if (bk) { ui.bookKind = bk.dataset.bk; render(true); return; }
+  const rs = t.closest('[data-res]'); if (rs) { results[+rs.dataset.res]?.go(); return; }
+});
+document.addEventListener('change', e => { if (e.target.id === 'school') { ui.spellSchool = e.target.value; render(true); } });
+
+render();
+updateOverall();
+}
