@@ -95,11 +95,5 @@ SK.mods = [
     list:['Katanas','Sabres','Scimitars','Spears & pikes','Claymores','Clubs','Hatchets','Crossbows','Unique named weapons'], listName:'Weapon families' },
   { id:'helgen', n:'Helgen Reborn', short:'HR', url:'https://www.nexusmods.com/skyrimspecialedition/mods/5673',
     d:'A quest mod in which you rebuild the ruined town of Helgen, recruit soldiers and residents, and defend it against a new threat.',
-    list:['Rebuild Helgen in stages','Recruit guards and residents','New questline and dungeons','Player home in Helgen keep'], listName:'Features' },
-  { id:'homes', n:'Player home mods', short:'Homes', url:'https://www.nexusmods.com/skyrimspecialedition/search/?gsearch=player%20home',
-    d:'Popular home mods add storage, displays, crafting stations and follower housing. Track the homes you use in your notes.',
-    list:['Elysium Estate','Eli\'s Breezehome','(add your own in Notes)'], listName:'Examples' },
-  { id:'crf', n:'Cutting Room Floor', short:'CRF', url:'https://www.nexusmods.com/skyrimspecialedition/mods/276',
-    d:'Restores content cut from the base game: villages, NPCs, quests, dialogue and items.',
-    list:['Settlement: Granite Hill','Settlement: Helarchen Creek','Settlement: Heartwood Mill','Restored NPC dialogue and quests','Restored items and books'], listName:'Restored content' }
+    list:['Rebuild Helgen in stages','Recruit guards and residents','New questline and dungeons','Player home in Helgen keep'], listName:'Features' }
 ];
