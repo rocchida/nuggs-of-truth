@@ -124,16 +124,15 @@ th[aria-sort=ascending],th[aria-sort=descending]{color:var(--ink)}
 
 /* map */
 .mapwrap{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
-.map{position:relative;aspect-ratio:10/7;max-height:74vh;min-height:280px;width:100%;border-radius:12px;overflow:hidden;background:var(--sea);touch-action:none;user-select:none;border:1px solid #27323b}
+.map{position:relative;aspect-ratio:1600/1175;max-height:74vh;min-height:280px;width:100%;border-radius:12px;overflow:hidden;background:#cdbb94;touch-action:none;user-select:none;border:1px solid #27323b}
 .map svg{position:absolute;inset:0;width:100%;height:100%;cursor:grab}
 .map svg.drag{cursor:grabbing}
-.map .hold{stroke:#6f7d78;stroke-width:1.2;stroke-linejoin:round}
-.map .hl{font:700 13px Cinzel,serif;fill:#45524f;letter-spacing:.08em;pointer-events:none;text-anchor:middle}
+.map .hl{font:700 20px Cinzel,serif;fill:#4a3a24;letter-spacing:.08em;pointer-events:none;text-anchor:middle}
 .map .pin{cursor:pointer}
-.map .pin circle{stroke:#0e1317;stroke-width:1.5}
+.map .pin circle{stroke:#0e1317;stroke-width:1.5;vector-effect:non-scaling-stroke}
 .map .pin.und circle{fill:#f2f4f0 !important}
-.map .pin text{font:600 11px Barlow,sans-serif;fill:#0f1a20;paint-order:stroke;stroke:#e9ece4;stroke-width:3px;pointer-events:none}
-.map .pin.sel circle{stroke:var(--acc);stroke-width:3}
+.map .pin text{font-family:Barlow,sans-serif;font-weight:600;fill:#1d140a;paint-order:stroke;stroke:#f3ead2;pointer-events:none}
+.map .pin.sel circle{stroke:var(--acc);stroke-width:3.5}
 .map .pin:focus{outline:none}.map .pin:focus-visible circle{stroke:#fff;stroke-width:3}
 .mapbtns{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:6px}
 .mapbtns button{width:44px;height:44px;border-radius:8px;border:1px solid #33414c;background:#182129;color:#e4eaee;font-size:22px;cursor:pointer}
@@ -194,11 +193,42 @@ textarea{width:100%;min-height:140px;border-radius:8px;border:1px solid var(--li
 @media(prefers-reduced-motion:reduce){.flash{animation:none}}
 
 /* city plans */
+.map .inset rect{fill:rgba(243,234,210,.35);stroke:#5a4630;stroke-width:2;stroke-dasharray:8 6;vector-effect:non-scaling-stroke}
+.map .hl.sub{font:italic 500 14px Barlow,sans-serif;letter-spacing:0}
+.map .plan .ptitle{font:700 30px Cinzel,serif;fill:#3a2a16;text-anchor:middle;paint-order:stroke;stroke:#f3ead2;stroke-width:6px;pointer-events:none}
+.map .plan .ground{fill:rgba(243,234,210,.88)}
+/* city plans (shared by the map overlay and the city page) */
+.cplan,.map .plan{--wall:#5a4630}
+.cplan .ground,.map .plan .ground{fill:#efe3c4}
+.cplan .wall,.map .plan .wall{fill:none;stroke:var(--wall);stroke-width:9;stroke-linejoin:round}
+.cplan .wall.wood,.map .plan .wall.wood{stroke:#7a5a32;stroke-dasharray:14 4}
+.cplan .wall.open,.map .plan .wall.open{stroke:#8a7556;stroke-width:3;stroke-dasharray:10 8}
+.cplan .wall.cliff,.map .plan .wall.cliff{stroke:#6d6458;stroke-width:16;stroke-dasharray:2 5;stroke-linecap:round}
+.cplan .wall.inner,.map .plan .wall.inner{stroke-width:5;stroke-dasharray:none}
+.cplan .tower,.map .plan .tower{fill:#8a7556;stroke:var(--wall);stroke-width:3}
+.cplan .water,.map .plan .water{fill:#9fb7bd;stroke:#6f8c93;stroke-width:2}
+.cplan .arch,.map .plan .arch{fill:#a99a80;stroke:var(--wall);stroke-width:3}
+.cplan .road,.map .plan .road{fill:none;stroke:#cdb98f;stroke-width:16;stroke-linecap:round}
+.cplan .bridgep,.map .plan .bridgep{stroke:var(--wall);stroke-width:5}
+.cplan .gate rect,.map .plan .gate rect{fill:#3a2a16}
+.cplan .gate text,.map .plan .gate text{font:700 9px Barlow,sans-serif;fill:#f3ead2;text-anchor:middle;pointer-events:none}
+.cplan .house,.map .plan .house{cursor:pointer}
+.cplan .house rect,.cplan .house circle,.map .plan .house rect,.map .plan .house circle{fill:var(--c,#3f7a6a);stroke:#20160b;stroke-width:2}
+.cplan .house .tw,.map .plan .house .tw{fill:#20160b}
+.cplan .house .ridge,.map .plan .house .ridge{stroke:rgba(255,255,255,.35);stroke-width:2}
+.cplan .house text,.map .plan .house text{font-family:Barlow,sans-serif;font-weight:700;fill:#fff;text-anchor:middle;pointer-events:none;paint-order:stroke;stroke:rgba(0,0,0,.45);stroke-width:2px}
+.cplan .house:hover rect,.cplan .house:focus-visible rect,.cplan .house:hover circle,.map .plan .house:hover rect,.map .plan .house:hover circle{stroke:#fff;stroke-width:3}
+.cplan .house:focus{outline:none}
+.cplan.searching .house{opacity:.3}
+.planfig{margin:0 0 16px;background:#e4d6b3;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.planfig svg{display:block;width:100%;height:auto;max-height:70vh}
+.planfig figcaption{padding:10px 14px;font-size:13px;color:#3a2a16;background:#efe3c4;border-top:1px solid #cdb98f;display:flex;flex-direction:column;gap:6px}
+.pkey{display:flex;flex-wrap:wrap;gap:6px 14px;font-weight:600}.pkey i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.bno{display:inline-grid;place-items:center;min-width:26px;height:26px;padding:0 6px;border-radius:7px;background:var(--c);color:#fff;font-weight:700;font-size:14px}
 .cityplan{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:4px 16px 16px}
 .bldgs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr));gap:10px}
 .bldg{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;padding:10px 12px;min-height:44px;border-radius:10px;border:1px solid var(--line);border-top:4px solid var(--c);background:var(--card);cursor:pointer}
 .bldg:hover{border-color:var(--c)}.bldg:focus-visible{outline:2px solid var(--frost);outline-offset:2px}
-.bldg svg{width:34px;height:26px}
 .bldg .bn{font-weight:600}
 .npc{border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
 .npc dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:2px 12px;font-size:15px}

@@ -83,26 +83,21 @@ const ui = { cityQ: '', mapTypes: new Set(Object.keys(SK.locTypes)), mapUndOnly:
 
 /* ---------- map ---------- */
 const TYPE_COL = { city:'#a3242a', town:'#c2683a', dungeon:'#5b4a7a', ruin:'#6b5a3e', dwemer:'#a07a2c', shrine:'#7a2f6b', fort:'#3f5a6e', mine:'#55606a', camp:'#3f7a6a', home:'#2a6a8e', guild:'#1f3f5a', offmap:'#888' };
-const HOLD_COL = { haaf:'#d3d8cc', hjaal:'#c7cfc2', pale:'#d9ddd6', wint:'#e4e7e4', east:'#cdd2c6', reach:'#cbc6b5', white:'#d6d4bf', falk:'#c4ccb6', rift:'#d3c7b0', solst:'#cfcfc6' };
-let vb = { x: 0, y: 0, w: 1000, h: 700 }, selLoc = null;
-function centroid(pts) { const p = pts.split(' ').map(s => s.split(',').map(Number)); return [p.reduce((a, b) => a + b[0], 0) / p.length, p.reduce((a, b) => a + b[1], 0) / p.length]; }
-const MTN = [[565,420,2.2],[590,405,1.4],[545,435,1.3],[850,300,1],[880,340,1.1],[860,440,1],[300,640,1],[400,650,1.1],[500,640,1],[650,650,1],[110,250,1],[80,420,1.1],[180,470,1],[700,215,1],[620,140,.9],[230,250,.9],[150,350,1]];
+const MW = 1600, MH = 1175, MAPK = MH / MW;
+let vb = { x: 0, y: 0, w: MW, h: MH }, selLoc = null;
 R.map = () => {
   const vis = SK.locs.filter(l => l.t !== 'offmap');
   const disc = count(vis.map(locKey));
   const off = SK.locs.filter(l => l.t === 'offmap');
-  return `<div class="head"><div class="grow"><h1>Map of Skyrim</h1><p>Tap a pin for its description, quests and items. Mark places as discovered as you find them. Drag to pan, scroll or use the buttons to zoom. Positions are approximate.</p></div>${meter(disc, vis.length, 'Discovered')}</div>
+  return `<div class="head"><div class="grow"><h1>Map of Skyrim</h1><p>Tap a pin for its description, quests and items. Mark places as discovered as you find them. Drag to pan, scroll or use the buttons to zoom. Zoom right in on a city to see its walls and buildings, then tap a building for the people inside. Positions are approximate; Solstheim is in the top-left box.</p></div>${meter(disc, vis.length, 'Discovered')}</div>
   <div class="bar-controls" id="mapFilters">${Object.entries(SK.locTypes).filter(([t]) => t !== 'offmap').map(([t, n]) => `<button class="chip" type="button" data-mt="${t}" aria-pressed="${ui.mapTypes.has(t)}"><span style="color:${TYPE_COL[t]}">●</span> ${esc(n)}</button>`).join('')}
   <label class="tl"><input class="tick" type="checkbox" id="undOnly" ${ui.mapUndOnly ? 'checked' : ''}> Undiscovered only</label></div>
   <div class="mapwrap"><div class="map" id="map">
-    <svg id="msvg" viewBox="0 0 1000 700" role="img" aria-label="Map of Skyrim with location pins">
-      <defs><symbol id="m" viewBox="0 0 40 26"><path d="M0 26 14 4l6 8 6-10 14 24z" fill="#9aa39a" stroke="#6f7a72" stroke-width=".6"/><path d="M14 4l3 9-3 3M26 2l2 8" stroke="#eef0ea" stroke-width="1.6" fill="none"/></symbol></defs>
-      <rect x="-2000" y="-2000" width="5000" height="5000" fill="#13232e"/>
-      <path d="M40 220 60 500 260 520 300 660 560 650 920 640 900 420 880 180 870 60 660 55 440 70 330 60 150 70 150 180Z" fill="#2a3a36" transform="translate(0 6)" opacity=".6"/>
-      ${SK.holds.map(h => `<polygon class="hold" points="${h.pts}" fill="${HOLD_COL[h.id]}"><title>${esc(h.n)}</title></polygon>`).join('')}
-      ${MTN.map(([x, y, s]) => `<use href="#m" x="${x - 20 * s}" y="${y - 13 * s}" width="${40 * s}" height="${26 * s}"/>`).join('')}
-      ${SK.holds.map(h => { const [x, y] = centroid(h.pts); return `<text class="hl" x="${x}" y="${y + (h.id === 'white' ? 40 : h.id === 'solst' ? 100 : 18)}">${esc(h.n.replace(' Hold', '').toUpperCase())}</text>`; }).join('')}
-      <text class="hl" x="520" y="30" style="fill:#5c7684">SEA OF GHOSTS</text>
+    <svg id="msvg" viewBox="0 0 ${MW} ${MH}" role="img" aria-label="Map of Skyrim with location pins">
+      <rect x="-4000" y="-4000" width="9600" height="9200" fill="#cdbb94"/>
+      <image href="img/skyrim-map.webp" x="0" y="0" width="${MW}" height="${MH}" preserveAspectRatio="none"/>
+      <g class="inset"><rect x="22" y="22" width="318" height="236" rx="10"/><text class="hl" x="181" y="48">SOLSTHEIM</text><text class="hl sub" x="181" y="248">inset, not to scale</text></g>
+      <g id="plans"></g>
       <g id="pins"></g>
     </svg>
     <div class="mapbtns"><button type="button" id="zin" aria-label="Zoom in">+</button><button type="button" id="zout" aria-label="Zoom out">−</button><button type="button" id="zre" aria-label="Reset view" style="font-size:16px">⟲</button></div>
@@ -111,32 +106,38 @@ R.map = () => {
   <p class="note">City plans (buildings and residents): ${SK.cities.map(c => `<a class="tag" href="#city-${c.id}" style="text-decoration:none">${esc(c.n)}</a>`).join(' ')}</p>
   <p class="note">Other realms: ${off.map(l => `<button class="tag loc" type="button" data-loc="${l.id}">${esc(l.n)}</button>`).join(' ')}</p></div>`;
 };
+const PLAN_W = 600, PLAN_H = 420, PLAN_S = .1, PLAN_AT = 340;
 function drawPins() {
   const g = $('#pins'); if (!g) return;
-  const z = 1000 / vb.w, r = Math.max(3.2, 7 / Math.sqrt(z)), showLabel = t => t === 'city' || z > 1.8;
-  g.innerHTML = SK.locs.filter(l => l.t !== 'offmap' && ui.mapTypes.has(l.t) && (!ui.mapUndOnly || !isOn(locKey(l)))).map(l => {
+  const z = MW / vb.w, k = Math.pow(z, .75), r = 11 / k, showLabel = t => t === 'city' || z > 1.8;
+  const plans = vb.w <= PLAN_AT ? SK.cities.filter(c => { const l = locById[c.id]; return l && l.x > vb.x - 40 && l.x < vb.x + vb.w + 40 && l.y > vb.y - 30 && l.y < vb.y + vb.h + 30; }) : [];
+  const planIds = new Set(plans.map(c => c.id));
+  $('#plans').innerHTML = plans.map(c => { const l = locById[c.id];
+    return `<g class="plan" transform="translate(${l.x - PLAN_W * PLAN_S / 2} ${l.y - PLAN_H * PLAN_S / 2}) scale(${PLAN_S})">${planSVG(c.id).svg}<text class="ptitle" x="${PLAN_W / 2}" y="-14">${esc(c.n)}</text></g>`; }).join('');
+  g.innerHTML = SK.locs.filter(l => l.t !== 'offmap' && !planIds.has(l.id) && ui.mapTypes.has(l.t) && (!ui.mapUndOnly || !isOn(locKey(l)))).map(l => {
     const d = isOn(locKey(l)), rr = l.t === 'city' ? r * 1.45 : r;
     return `<g class="pin ${d ? '' : 'und'} ${selLoc === l.id ? 'sel' : ''}" data-pin="${l.id}" tabindex="0" role="button" aria-label="${esc(l.n)}${d ? ', discovered' : ''}">
       <circle cx="${l.x}" cy="${l.y}" r="${rr}" fill="${TYPE_COL[l.t]}"/>
-      ${showLabel(l.t) ? `<text x="${l.x + rr + 3}" y="${l.y + 4}" style="font-size:${Math.max(7, 12 / Math.sqrt(z))}px">${esc(l.n)}</text>` : ''}</g>`;
+      ${showLabel(l.t) ? `<text x="${l.x + rr + 4 / k}" y="${l.y + 6 / k}" style="font-size:${18 / k}px;stroke-width:${4 / k}px">${esc(l.n)}</text>` : ''}</g>`;
   }).join('');
 }
 function setVB() { const s = $('#msvg'); if (s) { s.setAttribute('viewBox', `${vb.x} ${vb.y} ${vb.w} ${vb.h}`); drawPins(); } }
 function zoom(f, cx = vb.x + vb.w / 2, cy = vb.y + vb.h / 2) {
-  const nw = Math.min(1100, Math.max(120, vb.w * f)), k = nw / vb.w;
-  vb = { x: cx - (cx - vb.x) * k, y: cy - (cy - vb.y) * k, w: nw, h: nw * .7 }; setVB();
+  const nw = Math.min(MW * 1.1, Math.max(36, vb.w * f)), q = nw / vb.w;
+  vb = { x: cx - (cx - vb.x) * q, y: cy - (cy - vb.y) * q, w: nw, h: nw * MAPK }; setVB();
 }
 function bindMap() {
   const svg = $('#msvg'); if (!svg) return;
   setVB();
   $('#zin').onclick = () => zoom(.7); $('#zout').onclick = () => zoom(1 / .7);
-  $('#zre').onclick = () => { vb = { x: 0, y: 0, w: 1000, h: 700 }; setVB(); };
+  $('#zre').onclick = () => { vb = { x: 0, y: 0, w: MW, h: MH }; setVB(); };
   const toSvg = (cx, cy) => { const b = svg.getBoundingClientRect(), s = Math.max(vb.w / b.width, vb.h / b.height); return [vb.x + (cx - b.left - (b.width - vb.w / s) / 2) * s, vb.y + (cy - b.top - (b.height - vb.h / s) / 2) * s, s]; };
   svg.addEventListener('wheel', e => { e.preventDefault(); const [x, y] = toSvg(e.clientX, e.clientY); zoom(e.deltaY > 0 ? 1.15 : 1 / 1.15, x, y); }, { passive: false });
   let drag = null; const pts = new Map();
   svg.addEventListener('pointerdown', e => {
     pts.set(e.pointerId, [e.clientX, e.clientY]);
-    drag = { x: e.clientX, y: e.clientY, vx: vb.x, vy: vb.y, moved: false, pin: e.target.closest('[data-pin]')?.dataset.pin, dist: null };
+    const bl = e.target.closest('[data-bldg]');
+    drag = { x: e.clientX, y: e.clientY, vx: vb.x, vy: vb.y, moved: false, pin: e.target.closest('[data-pin]')?.dataset.pin, bldg: bl && [bl.dataset.city, bl.dataset.bldg], dist: null };
     if (pts.size === 2) { const [a, b] = [...pts.values()]; drag.dist = Math.hypot(a[0] - b[0], a[1] - b[1]); drag.w = vb.w; }
   });
   svg.addEventListener('pointermove', e => {
@@ -153,16 +154,17 @@ function bindMap() {
   const end = e => {
     pts.delete(e.pointerId); if (!drag) return;
     if (!drag.moved && drag.pin) openLoc(drag.pin);
+    else if (!drag.moved && drag.bldg) openBuilding(...drag.bldg);
     if (pts.size === 0) { drag = null; svg.classList.remove('drag'); drawPins(); }
   };
   svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
-  svg.addEventListener('keydown', e => { const p = e.target.closest('[data-pin]'); if (p && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openLoc(p.dataset.pin); } });
+  svg.addEventListener('keydown', e => { if (e.key !== 'Enter' && e.key !== ' ') return; const p = e.target.closest('[data-pin]'), bl = e.target.closest('[data-bldg]'); if (p) { e.preventDefault(); openLoc(p.dataset.pin); } else if (bl) { e.preventDefault(); openBuilding(bl.dataset.city, bl.dataset.bldg); } });
   $('#mapFilters').addEventListener('click', e => { const b = e.target.closest('[data-mt]'); if (!b) return; const t = b.dataset.mt; ui.mapTypes.has(t) ? ui.mapTypes.delete(t) : ui.mapTypes.add(t); b.setAttribute('aria-pressed', ui.mapTypes.has(t)); drawPins(); });
   $('#undOnly').onchange = e => { ui.mapUndOnly = e.target.checked; drawPins(); };
 }
 function focusLoc(id) {
   const l = locById[id]; if (!l || l.t === 'offmap') return;
-  vb = { x: l.x - 175, y: l.y - 122.5, w: 350, h: 245 }; setVB();
+  const w = cityById[id] ? 110 : 520; vb = { x: l.x - w / 2, y: l.y - w * MAPK / 2, w, h: w * MAPK }; setVB();
 }
 
 /* ---------- details panel ---------- */
@@ -170,6 +172,7 @@ function openPanel(html) { $('#panelBody').innerHTML = html; $('#panel').hidden 
 function closePanel() { $('#panel').hidden = true; selLoc = null; drawPins(); }
 $('#panelClose').onclick = closePanel;
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#panel').hidden) closePanel(); });
+document.addEventListener('keydown', e => { const bl = e.target.closest?.('.cplan [data-bldg]'); if (bl && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openBuilding(bl.dataset.city, bl.dataset.bldg); } });
 function questRow(q) {
   return `<div class="row ${isOn(questKey(q)) ? 'done' : ''}" id="${esc(questKey(q).replace(':', '-'))}">${tick(questKey(q), 'Completed: ' + q.n)}
   <div class="body"><div class="t">${esc(q.n)}</div>${q.d ? `<div class="d">${esc(q.d)}</div>` : ''}
@@ -206,18 +209,90 @@ const cityIdOf = n => SK.cities.find(c => c.n === n)?.id;
 const AROUND = 'Around town';
 const npcsIn = id => SK.npcs.filter(n => n.city === cityById[id].n);
 const CAT_ORDER = ['Government', 'Guilds & temples', 'Inns', 'Shops', 'Houses', 'Other places', AROUND];
-const CAT_COL = { 'Government': '#a3242a', 'Guilds & temples': '#1f3f5a', 'Inns': '#c2683a', 'Shops': '#a07a2c', 'Houses': '#3f5a6e', 'Other places': '#55606a', [AROUND]: '#3f7a6a' };
+const CAT_COL = { 'Government': '#a3242a', 'Guilds & temples': '#1f3f5a', 'Inns': '#c2683a', 'Shops': '#a07a2c', 'Houses': '#6b4f36', 'Other places': '#55606a', [AROUND]: '#3f7a6a' };
+/* Schematic walled plans. Shapes are a rough likeness of each city in a 600 x 420 frame;
+   buildings are packed inside the walls, important ones nearest the keep. Not survey-accurate. */
+const PLAN_SHAPES = {
+  whiterun:  { wall: 'stone', pts: '300,28 420,48 520,118 560,218 520,318 420,384 300,400 180,384 80,318 40,218 80,118 180,48', keep: [300, 86], gate: [110, 350], inner: '205,40 395,40 440,150 160,150' },
+  solitude:  { wall: 'stone', pts: '40,150 120,78 300,58 480,48 570,88 576,210 500,262 300,276 120,286 40,256', keep: [520, 130], gate: [44, 200], arch: true },
+  windhelm:  { wall: 'stone', pts: '60,50 540,50 560,80 560,370 530,392 70,392 40,362 40,80', keep: [300, 88], gate: [560, 230], bridge: true },
+  riften:    { wall: 'wood', pts: '48,62 552,62 562,372 38,372', keep: [300, 92], gate: [42, 300], canal: [205, 235] },
+  markarth:  { wall: 'cliff', pts: '60,392 56,150 136,62 300,28 464,62 544,150 540,392', keep: [300, 66], gate: [300, 392] },
+  ravenrock: { wall: 'stone', pts: '70,60 530,60 540,350 60,350', keep: [300, 96], gate: [300, 350] },
+  dawnstar:  { wall: 'open', pts: '40,128 560,104 572,340 40,356', keep: [500, 150], gate: [300, 350], sea: 'top' },
+  falkreath: { wall: 'open', pts: '60,86 540,86 540,338 60,338', keep: [450, 130], gate: [60, 212] },
+  morthal:   { wall: 'open', pts: '80,76 520,76 520,344 80,344', keep: [300, 108], gate: [300, 344] },
+  winterhold:{ wall: 'open', pts: '60,150 470,150 470,340 60,340', keep: [400, 196], gate: [60, 250], college: true }
+};
+const PLAN_ORDER = ['Government', 'Guilds & temples', 'Inns', 'Shops', 'Other places', 'Houses', AROUND];
+function inPoly(x, y, P) { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, yi] = P[i], [xj, yj] = P[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; }
+const hashN = s => { let h = 7; for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; };
+const planCache = {};
+function cityBuildings(cid) {
+  const c = cityById[cid], ppl = npcsIn(cid);
+  const bs = [...c.b, ...(ppl.some(n => !n.b) ? [{ n: AROUND, cat: AROUND, note: '' }] : [])];
+  return CAT_ORDER.flatMap(cat => bs.filter(b => b.cat === cat)).map((b, i) => ({ ...b, no: i + 1 }));
+}
+function planSVG(cid) {
+  if (planCache[cid]) return planCache[cid];
+  const sh = PLAN_SHAPES[cid] || PLAN_SHAPES.falkreath, P = sh.pts.split(' ').map(p => p.split(',').map(Number));
+  const list = cityBuildings(cid), houses = list.filter(b => b.cat !== AROUND);
+  const area = Math.abs(P.reduce((a, p, i) => { const q = P[(i + 1) % P.length]; return a + p[0] * q[1] - q[0] * p[1]; }, 0) / 2);
+  let cs = Math.min(74, Math.max(36, Math.sqrt(area / (houses.length * 2.1))));
+  const sq = (sh.canal ? [PLAN_W * .5, sh.canal[1] + 44] : [(sh.gate[0] * 2 + sh.keep[0]) / 3, (sh.gate[1] * 2 + sh.keep[1]) / 3]);
+  const free = (x, y) => { const h = cs * .46; if (sh.canal && y + h > sh.canal[0] - 4 && y - h < sh.canal[1] + 4) return false;
+    return [[0, 0], [-h, -h], [h, -h], [-h, h], [h, h]].every(([dx, dy]) => inPoly(x + dx, y + dy, P)) && Math.hypot(x - sh.gate[0], y - sh.gate[1]) > cs * .9 && Math.hypot(x - sq[0], y - sq[1]) > cs * .95; };
+  let cells = [];
+  for (let tries = 0; tries < 12; tries++) {
+    cells = []; for (let y = cs / 2; y < PLAN_H; y += cs) for (let x = cs / 2 + ((y / cs | 0) % 2) * cs * .25; x < PLAN_W; x += cs) if (free(x, y)) cells.push([x, y]);
+    if (cells.length >= houses.length) break; cs *= .92;
+  }
+  const byKeep = [...cells].sort((a, b) => Math.hypot(a[0] - sh.keep[0], a[1] - sh.keep[1]) - Math.hypot(b[0] - sh.keep[0], b[1] - sh.keep[1]));
+  const rank = c => PLAN_ORDER.indexOf(c);
+  const order = [...houses].sort((a, b) => rank(a.cat) - rank(b.cat) || a.no - b.no);
+  const taken = new Set(), pos = {};
+  // important buildings hug the keep; houses fill from the gate side outwards so streets read naturally
+  order.forEach(b => { const pool = b.cat === 'Houses' ? [...byKeep].reverse() : byKeep; const cell = pool.find(c => !taken.has(c)); if (!cell) return; taken.add(cell); pos[b.n] = cell; });
+  const wallCls = 'wall ' + sh.wall;
+  let svg = '';
+  if (sh.sea === 'top') svg += `<path class="water" d="M-30 -30H630V${P[1][1] - 12}C450 ${P[1][1] + 10} 200 ${P[0][1] + 8} -30 ${P[0][1] - 6}Z"/>`;
+  if (sh.arch) svg += `<path class="water" d="M-30 350C150 320 380 420 630 370V450H-30Z"/><path class="arch" d="M300 272C330 350 430 375 520 255L524 300C440 420 310 395 268 280Z"/>`;
+  svg += `<polygon class="ground" points="${sh.pts}"/>`;
+  if (sh.canal) svg += `<rect class="water" x="${P[3][0] + 4}" y="${sh.canal[0]}" width="${P[2][0] - P[3][0] - 8}" height="${sh.canal[1] - sh.canal[0]}"/>`;
+  svg += `<path class="road" d="M${sh.gate[0]} ${sh.gate[1]}Q${sq[0]} ${sq[1]} ${sh.keep[0]} ${sh.keep[1]}"/>`;
+  if (sh.inner) svg += `<polygon class="wall inner" points="${sh.inner}"/>`;
+  svg += `<polygon class="${wallCls}" points="${sh.pts}"/>`;
+  if (sh.wall === 'stone') svg += P.map(([x, y]) => `<rect class="tower" x="${x - 9}" y="${y - 9}" width="18" height="18" rx="2"/>`).join('');
+  if (sh.bridge) svg += `<path class="bridgep" d="M560 214H640M560 246H640"/>`;
+  if (sh.college) svg += `<path class="bridgep" d="M440 160L520 60M452 168L532 68"/><rect class="tower" x="500" y="20" width="70" height="56" rx="6"/>`;
+  svg += `<g class="gate"><rect x="${sh.gate[0] - 15}" y="${sh.gate[1] - 9}" width="30" height="18" rx="3"/><text x="${sh.gate[0]}" y="${sh.gate[1] + 4}">GATE</text></g>`;
+  const rect = b => { const [x, y] = pos[b.n], h = hashN(b.n), big = b.cat === 'Government' || b.cat === 'Guilds & temples';
+    const w = cs * (big ? .9 : .62 + (h % 20) / 100), d = cs * (big ? .78 : .5 + ((h >> 5) % 18) / 100), rot = b.cat === 'Houses' ? ((h >> 9) % 25) - 12 : ((h >> 9) % 9) - 4;
+    return `<g class="house" data-city="${cid}" data-bldg="${esc(b.n)}" tabindex="0" role="button" aria-label="${b.no}. ${esc(b.n)}" style="--c:${CAT_COL[b.cat]}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${rot})">
+      <title>${b.no}. ${esc(b.n)}</title><rect x="${(-w / 2).toFixed(1)}" y="${(-d / 2).toFixed(1)}" width="${w.toFixed(1)}" height="${d.toFixed(1)}" rx="2"/>
+      <path class="ridge" d="M${(-w / 2 + 3).toFixed(1)} 0H${(w / 2 - 3).toFixed(1)}"/>${b.cat === 'Government' ? `<rect class="tw" x="${(w / 2 - 10).toFixed(1)}" y="${(-d / 2 - 6).toFixed(1)}" width="14" height="14" rx="2"/>` : ''}
+      <text transform="rotate(${-rot})" y="${(cs * .1).toFixed(1)}" style="font-size:${Math.max(11, cs * .3).toFixed(1)}px">${b.no}</text></g>`; };
+  svg += houses.filter(b => pos[b.n]).map(rect).join('');
+  const ar = list.find(b => b.cat === AROUND);
+  if (ar) svg += `<g class="house square" data-city="${cid}" data-bldg="${AROUND}" tabindex="0" role="button" aria-label="${ar.no}. ${AROUND}" transform="translate(${sq[0].toFixed(1)} ${sq[1].toFixed(1)})"><title>${ar.no}. ${AROUND}: people with no fixed building</title><circle r="${(cs * .42).toFixed(1)}"/><text y="${(cs * .1).toFixed(1)}" style="font-size:${Math.max(11, cs * .3).toFixed(1)}px">${ar.no}</text></g>`;
+  return planCache[cid] = { svg, list, missing: houses.filter(b => !pos[b.n]).length };
+}
 R.city = () => {
   const id = location.hash.slice(6), c = cityById[id], ppl = npcsIn(id), q = ui.cityQ.toLowerCase();
-  const bs = [...c.b, ...(ppl.some(n => !n.b) ? [{ n: AROUND, cat: AROUND, note: '' }] : [])];
+  const plan = planSVG(id), bs = plan.list;
   const res = b => ppl.filter(n => (n.b || AROUND) === b.n);
   const match = b => !q || b.n.toLowerCase().includes(q) || res(b).some(n => n.n.toLowerCase().includes(q));
+  const hits = q ? bs.filter(match).map(b => b.n) : [];
   return `<div class="head"><div class="grow"><p style="margin:0"><a href="#map">← Map</a> · <button class="tag loc" type="button" data-loc="${esc(id)}">${esc(c.n)} on the map</button></p><h1 style="margin-top:6px">${esc(c.n)}</h1>
-    <p>Every building in ${esc(c.n)} and the ${ppl.length} named people who live or work there. Tap a building to see its residents with race, gender, level, class, factions, whether they are essential, whether they respawn, and their Ref ID and Base ID. Buildings are grouped by type, not drawn to scale.</p></div>
+    <p>Every building in ${esc(c.n)} and the ${ppl.length} named people who live or work there. Tap a building on the plan or in the list to see its residents with race, gender, level, class, factions, whether they are essential, whether they respawn, and their Ref ID and Base ID.</p></div>
     <div class="bar-controls" style="margin:0"><input class="txt" id="cityQ" type="search" placeholder="Find a building or person" value="${esc(ui.cityQ)}" aria-label="Find a building or person"></div></div>
+  <figure class="planfig"><svg class="cplan ${q ? 'searching' : ''}" viewBox="-20 -10 ${PLAN_W + 60} ${PLAN_H + 30}" role="group" aria-label="Plan of ${esc(c.n)}">${plan.svg}</svg>
+    <figcaption><span class="pkey">${PLAN_ORDER.filter(cat => bs.some(b => b.cat === cat)).map(cat => `<span><i style="background:${CAT_COL[cat]}"></i>${esc(cat)}</span>`).join('')}</span>
+    Schematic plan: the walls and the number of buildings follow the city, but positions are arranged, not surveyed. Important buildings sit nearest the keep.${plan.missing ? ` ${plan.missing} building${plan.missing > 1 ? 's' : ''} did not fit and appear only in the list.` : ''}</figcaption></figure>
+  <style>${hits.map(n => `.cplan [data-bldg="${n.replace(/["\\]/g, '')}"]`).join(',') || '.none'}{opacity:1!important;filter:drop-shadow(0 0 6px #fff)}</style>
   <div class="cityplan">${CAT_ORDER.map(cat => { const list = bs.filter(b => b.cat === cat && match(b)); if (!list.length) return '';
     return `<section><h2 style="font-size:18px;margin:14px 0 8px">${esc(cat)}</h2><div class="bldgs">${list.map(b => { const r = res(b);
-      return `<button class="bldg" type="button" data-bldg="${esc(b.n)}" style="--c:${CAT_COL[cat]}"><svg viewBox="0 0 40 30" aria-hidden="true"><path d="M4 28V13L20 3l16 10v15z" fill="var(--c)"/><path d="M16 28v-9h8v9" fill="rgba(255,255,255,.35)"/></svg>
+      return `<button class="bldg" type="button" data-bldg="${esc(b.n)}" style="--c:${CAT_COL[cat]}"><span class="bno">${b.no}</span>
         <span class="bn">${esc(b.n)}</span><span class="note">${r.length ? r.length + (r.length === 1 ? ' person' : ' people') : 'No named residents'}${b.note ? ' · ' + esc(b.note) : ''}</span>
         ${q && r.some(n => n.n.toLowerCase().includes(q)) ? `<span class="note">Match: ${esc(r.filter(n => n.n.toLowerCase().includes(q)).map(n => n.n).join(', '))}</span>` : ''}</button>`; }).join('')}</div></section>`; }).join('') || '<div class="empty">Nothing matches.</div>'}</div>
   <p class="note" style="margin-top:16px">Building lists and NPC details from <a href="https://en.uesp.net/wiki/Skyrim:${esc(c.n.replace(/ /g, '_'))}" target="_blank" rel="noopener">UESP</a> (CC BY-SA 2.5). Generic guards and unnamed citizens are not listed. Form IDs starting xx come from a DLC; replace xx with its load-order number for console use.</p>`;
@@ -555,7 +630,7 @@ document.addEventListener('click', e => {
   const st = t.closest('[data-st]'); if (st) { ui.spellTab = st.dataset.st; render(true); return; }
   const sm = t.closest('[data-sm]'); if (sm) { ui.smithTab = sm.dataset.sm; render(true); return; }
   const bk = t.closest('[data-bk]'); if (bk) { ui.bookKind = bk.dataset.bk; render(true); return; }
-  const bl = t.closest('[data-bldg]'); if (bl) { openBuilding(location.hash.slice(6), bl.dataset.bldg); return; }
+  const bl = t.closest('[data-bldg]'); if (bl && !bl.closest('#msvg')) { openBuilding(bl.dataset.city || location.hash.slice(6), bl.dataset.bldg); return; }
   const rs = t.closest('[data-res]'); if (rs) { results[+rs.dataset.res]?.go(); return; }
 });
 document.addEventListener('input', e => { if (e.target.id === 'cityQ') { ui.cityQ = e.target.value; const pos = e.target.selectionStart; render(true); const i = $('#cityQ'); i.focus(); i.setSelectionRange(pos, pos); } });
