@@ -82,14 +82,14 @@ const R = {};
 const ui = { cityQ: '', mapTypes: new Set(Object.keys(SK.locTypes)), mapUndOnly: false, qFilter: 'all', alcSrc: 'all', alcFx: '', alcQ: '', pot: ['', '', ''], spellSchool: 'All', spellSort: { k: 'lv', dir: 1 }, spellTab: 'spells', tree: 'Alchemy', smithTab: 'armor', bookKind: 'all', bookQ: '', encKind: 'all', search: '' };
 
 /* ---------- map ---------- */
-const TYPE_COL = { city:'#a3242a', town:'#c2683a', dungeon:'#5b4a7a', ruin:'#6b5a3e', dwemer:'#a07a2c', shrine:'#7a2f6b', fort:'#3f5a6e', mine:'#55606a', camp:'#3f7a6a', home:'#2a6a8e', guild:'#1f3f5a', offmap:'#888' };
+const TYPE_COL = { city:'#a3242a', town:'#c2683a', dungeon:'#5b4a7a', ruin:'#6b5a3e', dwemer:'#a07a2c', shrine:'#7a2f6b', fort:'#3f5a6e', mine:'#55606a', camp:'#3f7a6a', home:'#2a6a8e', guild:'#1f3f5a', stone:'#4f6a2a', farm:'#8a7a2a', offmap:'#888' };
 const MW = 1600, MH = 1175, MAPK = MH / MW;
 let vb = { x: 0, y: 0, w: MW, h: MH }, selLoc = null;
 R.map = () => {
   const vis = SK.locs.filter(l => l.t !== 'offmap');
   const disc = count(vis.map(locKey));
   const off = SK.locs.filter(l => l.t === 'offmap');
-  return `<div class="head"><div class="grow"><h1>Map of Skyrim</h1><p>Tap a pin for its description, quests and items. Mark places as discovered as you find them. Drag to pan, scroll or use the buttons to zoom. Zoom right in on a city to see its walls and buildings, then tap a building for the people inside. Positions are approximate; Solstheim is in the top-left box.</p></div>${meter(disc, vis.length, 'Discovered')}</div>
+  return `<div class="head"><div class="grow"><h1>Map of Skyrim</h1><p>Tap a pin for its description, quests and items. Mark places as discovered as you find them. Drag to pan, scroll or use the buttons to zoom. Zoom right in on a city to see its walls and buildings, then tap a building for the people inside. Positions follow Map Genie; Solstheim is in the top-left box. Use the chips to hide types you don't need.</p></div>${meter(disc, vis.length, 'Discovered')}</div>
   <div class="bar-controls" id="mapFilters">${Object.entries(SK.locTypes).filter(([t]) => t !== 'offmap').map(([t, n]) => `<button class="chip" type="button" data-mt="${t}" aria-pressed="${ui.mapTypes.has(t)}"><span style="color:${TYPE_COL[t]}">●</span> ${esc(n)}</button>`).join('')}
   <label class="tl"><input class="tick" type="checkbox" id="undOnly" ${ui.mapUndOnly ? 'checked' : ''}> Undiscovered only</label></div>
   <div class="mapwrap"><div class="map" id="map">
@@ -109,13 +109,13 @@ R.map = () => {
 const PLAN_W = 600, PLAN_H = 420, PLAN_S = .1, PLAN_AT = 340;
 function drawPins() {
   const g = $('#pins'); if (!g) return;
-  const z = MW / vb.w, k = Math.pow(z, .75), r = 11 / k, showLabel = t => t === 'city' || z > 1.8;
+  const z = MW / vb.w, k = Math.pow(z, .75), r = 11 / k, showLabel = t => t === 'city' || (z > 1.8 && (t === 'town' || t === 'home')) || z > 3.6;
   const plans = vb.w <= PLAN_AT ? SK.cities.filter(c => { const l = locById[c.id]; return l && l.x > vb.x - 40 && l.x < vb.x + vb.w + 40 && l.y > vb.y - 30 && l.y < vb.y + vb.h + 30; }) : [];
   const planIds = new Set(plans.map(c => c.id));
   $('#plans').innerHTML = plans.map(c => { const l = locById[c.id];
     return `<g class="plan" transform="translate(${l.x - PLAN_W * PLAN_S / 2} ${l.y - PLAN_H * PLAN_S / 2}) scale(${PLAN_S})">${planSVG(c.id).svg}<text class="ptitle" x="${PLAN_W / 2}" y="-14">${esc(c.n)}</text></g>`; }).join('');
   g.innerHTML = SK.locs.filter(l => l.t !== 'offmap' && !planIds.has(l.id) && ui.mapTypes.has(l.t) && (!ui.mapUndOnly || !isOn(locKey(l)))).map(l => {
-    const d = isOn(locKey(l)), rr = l.t === 'city' ? r * 1.45 : r;
+    const d = isOn(locKey(l)), rr = l.t === 'city' ? r * 1.45 : l.t === 'town' ? r : r * .78;
     return `<g class="pin ${d ? '' : 'und'} ${selLoc === l.id ? 'sel' : ''}" data-pin="${l.id}" tabindex="0" role="button" aria-label="${esc(l.n)}${d ? ', discovered' : ''}">
       <circle cx="${l.x}" cy="${l.y}" r="${rr}" fill="${TYPE_COL[l.t]}"/>
       ${showLabel(l.t) ? `<text x="${l.x + rr + 4 / k}" y="${l.y + 6 / k}" style="font-size:${18 / k}px;stroke-width:${4 / k}px">${esc(l.n)}</text>` : ''}</g>`;
